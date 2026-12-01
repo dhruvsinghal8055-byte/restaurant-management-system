@@ -1,0 +1,67 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+id_rsa*
+*credentials*.json
+service-account*.json
+
+# Production & Build Output
+dist/
+build/
+out/
+server/public/
+
+# Temporary & Editor Files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Database Dumps, Backups & Data Files
+*.dump
+*.dump.*
+*.backup
+*.sql.bak
+backups/
+dumps/
+
+# Compressed Archives
+*.tar.gz
+*.zip
+*.rar
+*.7z
+
+# Uploads & User Generated Content
+uploads/
+
+# Operating System & IDE Configurations
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+.claude/settings.local.json
+
+# Tooling Artifacts
+vite.config.ts.*

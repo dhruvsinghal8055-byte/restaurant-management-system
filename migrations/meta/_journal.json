@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1764471840000,
+      "tag": "0002_payment_idempotency_and_ledger_integrity",
+      "breakpoints": false
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1764570180000,
+      "tag": "0004_immutable_currency_ledger_and_defaults",
+      "breakpoints": false
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1764580000000,
+      "tag": "0005_inventory_order_deduction_idempotency",
+      "breakpoints": false
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1764590000000,
+      "tag": "0006_suppliers_and_purchasing",
+      "breakpoints": false
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1764600000000,
+      "tag": "0007_waste_and_spoilage",
+      "breakpoints": false
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1764610000000,
+      "tag": "0008_stocktake_reconciliation",
+      "breakpoints": false
+    }
+  ]
+}
