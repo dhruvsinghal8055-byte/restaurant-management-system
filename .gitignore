@@ -65,3 +65,4 @@ Thumbs.db
 
 # Tooling Artifacts
 vite.config.ts.*
+.vercel

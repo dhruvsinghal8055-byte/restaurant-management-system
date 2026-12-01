@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import os from "node:os";
 import { type Server } from "http";
 import { Server as SocketIOServer } from "socket.io";
 import { db, pool, testConnection } from "./db";
@@ -445,7 +446,9 @@ export async function registerRoutes(
   // ============================================================================
   // File Upload Setup
   // ============================================================================
-  const uploadsDir = path.resolve(process.cwd(), "uploads");
+  const uploadsDir = process.env.VERCEL
+    ? path.join(os.tmpdir(), "uploads")
+    : path.resolve(process.cwd(), "uploads");
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
