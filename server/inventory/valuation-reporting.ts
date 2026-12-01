@@ -1,3 +1,14 @@
+/**
+ * Inventory Valuation & Reporting Service
+ *
+ * Aggregates current stock valuation, purchasing cost history, recipe/manual
+ * consumption, waste impact, stocktake variances, and movement history from
+ * existing ledger tables without mutating historical records.
+ *
+ * Uses exact scale-2 BigInt arithmetic, respects each restaurant's configured
+ * currency (defaulting to INR / en-IN when unset), and distinguishes missing
+ * cost data rather than inventing zero values.
+ */
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import {
   inventoryItems,

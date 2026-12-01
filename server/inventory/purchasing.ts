@@ -1,3 +1,10 @@
+/**
+ * Suppliers & Purchasing Service
+ *
+ * Manages purchase order lifecycles (draft -> submitted -> partially_received /
+ * received / cancelled) with exact scale-2 BigInt arithmetic, Indian unit
+ * conversions, deterministic row-locked receiving, and idempotency keys.
+ */
 import crypto from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {

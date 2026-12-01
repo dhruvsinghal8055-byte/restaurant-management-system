@@ -1,3 +1,10 @@
+/**
+ * Waste & Spoilage Service
+ *
+ * Atomically deducts wasted stock with row-level locking, converts compatible
+ * Indian units (g <-> kg, ml <-> litre, dozen <-> pieces), prevents negative
+ * stock, and records linked inventory transactions and waste logs.
+ */
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import {
   inventoryItems,

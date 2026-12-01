@@ -1,3 +1,10 @@
+/**
+ * Inventory Valuation & Reports Dashboard Tab
+ *
+ * Renders multi-section valuation, purchasing, consumption, waste, stocktake,
+ * and movement reports with restaurant-aware currency formatting (INR / en-IN
+ * by default) and formula-safe CSV export.
+ */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DEFAULT_CURRENCY_CODE, formatPrice } from "@/lib/currency";

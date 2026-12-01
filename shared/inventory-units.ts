@@ -1,3 +1,10 @@
+/**
+ * Shared Indian Inventory Unit Definitions & Exact Conversions
+ *
+ * Supports mass (kg <-> g), volume (litre/L <-> ml), and count (pieces/pcs <->
+ * dozen) conversions using exact scale-2 BigInt arithmetic with half-up
+ * rounding, rejecting incompatible unit dimensions.
+ */
 import { fromMinorUnits } from "./math";
 
 export const INDIAN_INVENTORY_UNITS = ["kg", "g", "litre", "ml", "pieces"] as const;

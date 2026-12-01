@@ -1,3 +1,10 @@
+/**
+ * Stocktake & Reconciliation Service
+ *
+ * Manages physical count sessions (draft -> in_progress -> submitted ->
+ * approved / cancelled), computes exact signed variances, enforces manager
+ * approval authority, and applies adjustments atomically with row locks.
+ */
 import crypto from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
