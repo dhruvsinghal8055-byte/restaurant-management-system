@@ -1,18 +1,25 @@
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { hasPermission, hasAnyPermission } from "@/components/protected-route";
+import { useSocket } from "@/lib/socket";
+import { hasPermission } from "@/components/protected-route";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { StatusDot } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   ClipboardList,
   ChefHat,
   CreditCard,
+  Grid3X3,
   ArrowLeft,
   Utensils,
   LogOut,
+  Bell,
 } from "lucide-react";
 
 const navItems = [
+  { title: "Waiter", url: "/pos/waiter", icon: Bell, feature: null, permission: "orders:read", roles: ["admin", "manager", "server"] },
+  { title: "Tables", url: "/pos/tables", icon: Grid3X3, feature: "table_management", permission: "orders:read", roles: null },
   { title: "Orders", url: "/pos/orders", icon: ClipboardList, feature: null, permission: "orders:read", roles: null },
   { title: "Kitchen", url: "/pos/kitchen", icon: ChefHat, feature: "kitchen_display", permission: "orders:read", roles: ["admin", "manager", "kitchen"] },
   { title: "Payments", url: "/pos/payments", icon: CreditCard, feature: null, permission: "payments:read", roles: null },
@@ -21,6 +28,7 @@ const navItems = [
 export function POSLayout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
+  const { isConnected } = useSocket();
 
   const isFeatureEnabled = (featureKey: string | null) => {
     if (!featureKey) return true;
@@ -33,42 +41,95 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
   const isAdminOrManager = ["admin", "manager"].includes(userRole) || perms.includes("*");
   const backUrl = isAdminOrManager ? "/dashboard" : "/pos/orders";
 
+  const visibleNavItems = navItems.filter(
+    (item) =>
+      isFeatureEnabled(item.feature) &&
+      hasPermission(perms, item.permission) &&
+      (!item.roles || item.roles.includes(userRole) || perms.includes("*"))
+  );
+
+  const isItemActive = (url: string) => {
+    if (url === "/pos/orders") {
+      return location === "/pos/orders" || location === "/pos";
+    }
+    return location === url;
+  };
+
   return (
     <div className="flex h-screen flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b px-4">
-        <div className="flex items-center gap-4">
-          <Link href={backUrl}>
-            <Button variant="ghost" size="icon" data-testid="button-back-dashboard">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-          </Link>
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary">
-              <Utensils className="h-4 w-4 text-primary-foreground" />
-            </div>
-            <span className="font-semibold">POS</span>
-          </div>
-        </div>
-
-        <nav className="flex items-center gap-1">
-          {navItems.filter((item) => isFeatureEnabled(item.feature) && hasPermission(user?.permissions || [], item.permission) && (!item.roles || item.roles.includes(userRole) || perms.includes("*"))).map((item) => (
-            <Link key={item.url} href={item.url}>
+      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b bg-background/90 backdrop-blur-md px-3 sm:px-5">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {isAdminOrManager && (
+            <Link href={backUrl}>
               <Button
-                variant={(location === item.url || (item.url === "/pos/orders" && location === "/pos")) ? "secondary" : "ghost"}
-                size="sm"
-                data-testid={`nav-${item.title.toLowerCase()}`}
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 shrink-0"
+                title="Back to Dashboard"
+                data-testid="button-back-dashboard"
               >
-                <item.icon className="mr-2 h-4 w-4" />
-                {item.title}
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             </Link>
-          ))}
+          )}
+          <Link href={visibleNavItems[0]?.url || "/pos/orders"}>
+            <div className="flex items-center gap-2 min-w-0 cursor-pointer">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary shadow-xs">
+                <Utensils className="h-4 w-4 text-primary-foreground" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-semibold text-sm leading-tight truncate">
+                  {user?.restaurantName || "POS Terminal"}
+                </p>
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <StatusDot tone={isConnected ? "success" : "warning"} pulse={isConnected} />
+                  <span className="hidden xs:inline">
+                    {isConnected ? "Live" : "Offline"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {/* Desktop / Tablet Segmented Navigation */}
+        <nav
+          aria-label="POS Navigation"
+          className="hidden md:flex items-center gap-1 rounded-lg bg-muted/70 p-1 border border-border/60"
+        >
+          {visibleNavItems.map((item) => {
+            const active = isItemActive(item.url);
+            return (
+              <Link key={item.url} href={item.url}>
+                <Button
+                  variant={active ? "default" : "ghost"}
+                  size="sm"
+                  className={
+                    active
+                      ? "h-8 rounded-md px-3 shadow-xs"
+                      : "h-8 rounded-md px-3 text-muted-foreground hover:text-foreground"
+                  }
+                  data-testid={`nav-${item.title.toLowerCase()}`}
+                >
+                  <item.icon className="h-4 w-4" />
+                  <span>{item.title}</span>
+                </Button>
+              </Link>
+            );
+          })}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">
-            {user?.firstName} {user?.lastName}
-          </span>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 pr-1">
+            <span className="text-sm font-medium text-foreground">
+              {user?.firstName} {user?.lastName}
+            </span>
+            {user?.role && (
+              <Badge variant="secondary" className="text-[11px] capitalize no-default-active-elevate">
+                {user.role}
+              </Badge>
+            )}
+          </div>
           <ThemeToggle />
           <Button
             variant="ghost"
@@ -82,9 +143,35 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="flex-1 overflow-auto">
-        {children}
-      </main>
+      <main className="flex-1 overflow-auto pb-16 md:pb-0">{children}</main>
+
+      {/* Mobile / Small Tablet Bottom Navigation */}
+      {visibleNavItems.length > 1 && (
+        <nav
+          aria-label="Mobile POS Navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t bg-background/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
+        >
+          {visibleNavItems.map((item) => {
+            const active = isItemActive(item.url);
+            return (
+              <Link key={item.url} href={item.url} className="flex-1">
+                <button
+                  type="button"
+                  className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "bg-primary/10 text-primary font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                  data-testid={`mobile-nav-${item.title.toLowerCase()}`}
+                >
+                  <item.icon className="h-4 w-4" />
+                  <span>{item.title}</span>
+                </button>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

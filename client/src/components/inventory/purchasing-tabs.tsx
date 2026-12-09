@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { formatPrice, getCurrencySymbol } from "@/lib/currency";
@@ -43,7 +43,10 @@ import {
   XCircle,
   Loader2,
   Trash2,
+  Printer,
 } from "lucide-react";
+import { PrintablePoDialog } from "./printable-po-dialog";
+import { SmartReorderSuggestionsCard, SupplierCatalogSection } from "./smart-reorder-panel";
 
 export interface SupplierRecord {
   id: string;
@@ -97,11 +100,20 @@ export interface PurchaseOrderRecord {
   items?: PurchaseOrderItemRecord[];
 }
 
+export interface ReorderPrefillRequest {
+  inventoryItemId: string;
+  quantityOrdered: string;
+  unitCost: string;
+  supplierId?: string | null;
+  nonce: number;
+}
+
 interface PurchasingTabsProps {
   restaurantId: string;
   accessToken: string | null;
   currency: string;
   inventoryItems: InventoryItemRef[];
+  reorderRequest?: ReorderPrefillRequest | null;
 }
 
 interface PoDraftLine {
@@ -123,6 +135,7 @@ export function PurchasingTabs({
   accessToken,
   currency,
   inventoryItems,
+  reorderRequest,
 }: PurchasingTabsProps) {
   const { toast } = useToast();
   const sym = getCurrencySymbol(currency);
@@ -133,6 +146,7 @@ export function PurchasingTabs({
 
   // Supplier dialog state
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [printPo, setPrintPo] = useState<PurchaseOrderRecord | null>(null);
   const [editingSupplier, setEditingSupplier] = useState<SupplierRecord | null>(null);
   const [supName, setSupName] = useState("");
   const [supContact, setSupContact] = useState("");
@@ -156,6 +170,7 @@ export function PurchasingTabs({
   // Receive goods dialog state
   const [receivePo, setReceivePo] = useState<PurchaseOrderRecord | null>(null);
   const [receiveQtyMap, setReceiveQtyMap] = useState<Record<string, string>>({});
+  const [receiveBatchMap, setReceiveBatchMap] = useState<Record<string, { batchNumber: string; expiryDate: string }>>({});
   const [receiveNotes, setReceiveNotes] = useState("");
 
   // Queries
@@ -317,7 +332,12 @@ export function PurchasingTabs({
               const p = parseMonetaryInput(q, { maxDecimals: 2, allowNegative: false });
               return p.valid && p.minorUnits !== undefined && p.minorUnits > BigInt(0);
             })
-            .map(([purchaseOrderItemId, quantity]) => ({ purchaseOrderItemId, quantity }));
+            .map(([purchaseOrderItemId, quantity]) => ({
+              purchaseOrderItemId,
+              quantity,
+              batchNumber: receiveBatchMap[purchaseOrderItemId]?.batchNumber || undefined,
+              expiryDate: receiveBatchMap[purchaseOrderItemId]?.expiryDate || undefined,
+            }));
 
       const res = await fetch(`/api/restaurants/${restaurantId}/purchase-orders/${receivePo.id}/receive`, {
         method: "POST",
@@ -340,8 +360,10 @@ export function PurchasingTabs({
     },
     onSuccess: () => {
       invalidateAll();
+      queryClient.invalidateQueries({ queryKey: [`/api/restaurants/${restaurantId}/inventory-batches`] });
       setReceivePo(null);
       setReceiveQtyMap({});
+      setReceiveBatchMap({});
       setReceiveNotes("");
       toast({ title: "Goods received and inventory updated" });
     },
@@ -372,6 +394,27 @@ export function PurchasingTabs({
     setSupNotes(s.notes ?? "");
     setSupplierDialogOpen(true);
   };
+
+  useEffect(() => {
+    if (!reorderRequest) return;
+    setEditingPo(null);
+    const preferredSup =
+      (reorderRequest.supplierId &&
+        suppliers.find((s) => s.id === reorderRequest.supplierId && s.isActive)) ||
+      suppliers.find((s) => s.isActive);
+    setPoSupplierId(preferredSup?.id ?? "");
+    setPoTaxAmount("0.00");
+    setPoExpectedDate("");
+    setPoNotes("Reorder from low-stock alert");
+    setPoLines([
+      {
+        inventoryItemId: reorderRequest.inventoryItemId,
+        quantityOrdered: reorderRequest.quantityOrdered,
+        unitCost: reorderRequest.unitCost,
+      },
+    ]);
+    setPoDialogOpen(true);
+  }, [reorderRequest, suppliers]);
 
   const openNewPo = () => {
     setEditingPo(null);
@@ -509,10 +552,24 @@ export function PurchasingTabs({
             </Button>
           </div>
         )}
+
+        <SupplierCatalogSection
+          restaurantId={restaurantId}
+          accessToken={accessToken}
+          currency={currency}
+          suppliers={suppliers}
+          inventoryItems={inventoryItems}
+        />
       </TabsContent>
 
       {/* ── Purchase Orders Tab ─────────────────────────────────────────── */}
       <TabsContent value="purchase-orders" className="mt-4 space-y-4">
+        <SmartReorderSuggestionsCard
+          restaurantId={restaurantId}
+          accessToken={accessToken}
+          currency={currency}
+        />
+
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">Purchase Orders</h2>
@@ -558,6 +615,15 @@ export function PurchasingTabs({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right space-x-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPrintPo(po)}
+                          data-testid={`button-print-po-${po.id}`}
+                          title="View / Print PO"
+                        >
+                          <Printer className="h-4 w-4" />
+                        </Button>
                         {po.status === "draft" && (
                           <>
                             <Button variant="ghost" size="sm" onClick={() => openEditPo(po)}>
@@ -801,21 +867,53 @@ export function PurchasingTabs({
           </DialogHeader>
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
             {(receivePo?.items ?? []).map((item) => (
-              <div key={item.id} className="grid grid-cols-12 gap-2 items-center border-b pb-2">
-                <div className="col-span-5">
-                  <div className="font-medium text-sm">{item.itemName}</div>
-                  <div className="text-xs text-muted-foreground">
-                    Ordered: {item.quantityOrdered} {item.unit} · Received: {item.quantityReceived} · Cost: {formatPrice(item.unitCost, currency)}
+              <div key={item.id} className="space-y-2 border-b pb-3">
+                <div className="grid grid-cols-12 gap-2 items-center">
+                  <div className="col-span-5">
+                    <div className="font-medium text-sm">{item.itemName}</div>
+                    <div className="text-xs text-muted-foreground">
+                      Ordered: {item.quantityOrdered} {item.unit} · Received: {item.quantityReceived} · Cost: {formatPrice(item.unitCost, currency)}
+                    </div>
                   </div>
+                  <div className="col-span-4">
+                    <Input
+                      value={receiveQtyMap[item.id] ?? "0.00"}
+                      onChange={(e) => setReceiveQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                      placeholder="Qty to receive"
+                    />
+                  </div>
+                  <div className="col-span-3 text-xs text-muted-foreground">{item.unit}</div>
                 </div>
-                <div className="col-span-4">
+                <div className="grid grid-cols-2 gap-2">
                   <Input
-                    value={receiveQtyMap[item.id] ?? "0.00"}
-                    onChange={(e) => setReceiveQtyMap((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                    placeholder="Qty to receive"
+                    value={receiveBatchMap[item.id]?.batchNumber ?? ""}
+                    onChange={(e) =>
+                      setReceiveBatchMap((prev) => ({
+                        ...prev,
+                        [item.id]: {
+                          batchNumber: e.target.value,
+                          expiryDate: prev[item.id]?.expiryDate ?? "",
+                        },
+                      }))
+                    }
+                    placeholder="Lot / Batch # (optional)"
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    type="date"
+                    value={receiveBatchMap[item.id]?.expiryDate ?? ""}
+                    onChange={(e) =>
+                      setReceiveBatchMap((prev) => ({
+                        ...prev,
+                        [item.id]: {
+                          batchNumber: prev[item.id]?.batchNumber ?? "",
+                          expiryDate: e.target.value,
+                        },
+                      }))
+                    }
+                    className="h-8 text-xs"
                   />
                 </div>
-                <div className="col-span-3 text-xs text-muted-foreground">{item.unit}</div>
               </div>
             ))}
             <div>
@@ -842,6 +940,7 @@ export function PurchasingTabs({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <PrintablePoDialog po={printPo} currency={currency} onClose={() => setPrintPo(null)} />
     </>
   );
 }

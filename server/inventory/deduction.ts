@@ -14,6 +14,8 @@ import {
   getSchemaCapabilities,
   type SchemaCapabilities,
 } from "../db-compat";
+import { consumeBatchesFefoInTx, restoreBatchesForOrderInTx } from "./batches";
+import { syncAuto86ForInventoryItemsInTx } from "./controls-and-analytics";
 
 const STOCK_DECIMALS = 2;
 const RECIPE_DECIMALS = 4;
@@ -238,6 +240,8 @@ export async function syncInventoryAlertsInTx(
         );
     }
   }
+
+  await syncAuto86ForInventoryItemsInTx(tx, restaurantId, [item.id]);
 }
 
 async function applyStockDeltaBatchInTx(
@@ -281,7 +285,7 @@ async function applyStockDeltaBatchInTx(
       })
       .where(eq(inventoryItems.id, invId));
 
-    await insertInventoryTransactionCompat(tx, caps, {
+    const createdTx = await insertInventoryTransactionCompat(tx, caps, {
       restaurantId,
       inventoryItemId: invId,
       orderId,
@@ -294,6 +298,29 @@ async function applyStockDeltaBatchInTx(
       idempotencyKey: caps.hasInventoryOrderColumns ? buildIdempotencyKey(invId) : null,
       notes: buildNotes(invId),
     });
+
+    if (caps.hasInventoryBatchTables && createdTx?.id) {
+      if (type === "sale") {
+        await consumeBatchesFefoInTx(tx, {
+          restaurantId,
+          inventoryItemId: invId,
+          inventoryTransactionId: createdTx.id,
+          orderId,
+          neededMinor2: absDelta2,
+          movementType: "deduct",
+          notes: buildNotes(invId),
+        });
+      } else {
+        await restoreBatchesForOrderInTx(tx, {
+          restaurantId,
+          inventoryItemId: invId,
+          orderId,
+          inventoryTransactionId: createdTx.id,
+          restoreMinor2: absDelta2,
+          notes: buildNotes(invId),
+        });
+      }
+    }
 
     await syncInventoryAlertsInTx(tx, restaurantId, invItem, newStockMinor2);
     updatedCount++;

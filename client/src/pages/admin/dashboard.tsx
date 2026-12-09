@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +14,7 @@ import {
   AlertTriangle,
   Clock,
   ChevronRight,
+  Plus,
 } from "lucide-react";
 
 interface AdminStats {
@@ -37,32 +39,38 @@ function StatCard({
   icon: Icon,
   description,
   highlight,
+  href,
 }: {
   title: string;
   value: number | string;
   icon: React.ElementType;
   description?: string;
   highlight?: "warning" | "danger" | "success";
+  href?: string;
 }) {
   const colorMap = {
-    warning: "text-orange-500",
-    danger: "text-destructive",
-    success: "text-green-600 dark:text-green-400",
+    warning: "text-status-warning",
+    danger: "text-status-danger",
+    success: "text-status-success",
   };
   const color = highlight ? colorMap[highlight] : "text-primary";
 
-  return (
-    <Card>
+  const content = (
+    <Card className={href ? "hover:border-primary/40 hover:shadow-md transition-all cursor-pointer" : ""}>
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <Icon className={`h-4 w-4 ${color}`} />
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted">
+          <Icon className={`h-4 w-4 ${color}`} />
+        </div>
       </CardHeader>
       <CardContent>
-        <div className={`text-3xl font-bold ${color}`}>{value}</div>
+        <div className={`text-3xl font-bold tabular-nums ${color}`}>{value}</div>
         {description && <p className="text-xs text-muted-foreground mt-1">{description}</p>}
       </CardContent>
     </Card>
   );
+
+  return href ? <Link href={href}>{content}</Link> : content;
 }
 
 function formatTimeAgo(dateStr: string) {
@@ -99,12 +107,26 @@ export default function AdminDashboardHome() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold">Dashboard</h1>
-        <p className="text-muted-foreground">
-          Welcome back, {user?.firstName}. Here's what's happening on the platform.
-        </p>
-      </div>
+      <PageHeader
+        title="Platform Overview"
+        description={`Welcome back, ${user?.firstName}. Monitor tenant health, subscriptions, and platform activity.`}
+        actions={
+          <>
+            <Link href="/admin/restaurants">
+              <Button variant="outline" size="sm">
+                <Building2 className="h-4 w-4" />
+                Manage Tenants
+              </Button>
+            </Link>
+            <Link href="/admin/restaurants/new">
+              <Button size="sm">
+                <Plus className="h-4 w-4" />
+                Add Restaurant
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       {/* Stat Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -121,6 +143,8 @@ export default function AdminDashboardHome() {
               title="Total Restaurants"
               value={stats?.totalRestaurants ?? 0}
               icon={Building2}
+              description="All onboarded tenants"
+              href="/admin/restaurants"
             />
             <StatCard
               title="Active"
@@ -128,6 +152,7 @@ export default function AdminDashboardHome() {
               icon={CheckCircle2}
               highlight="success"
               description="Currently operating"
+              href="/admin/restaurants?status=active"
             />
             <StatCard
               title="Total Staff"
@@ -141,18 +166,23 @@ export default function AdminDashboardHome() {
               icon={Clock}
               highlight={stats?.expiringSoon ? "warning" : undefined}
               description="Subscriptions within 30 days"
+              href="/admin/restaurants?status=expiring"
             />
             <StatCard
               title="Suspended"
               value={stats?.suspended ?? 0}
               icon={Ban}
               highlight={stats?.suspended ? "danger" : undefined}
+              description="Manually paused"
+              href="/admin/restaurants?status=suspended"
             />
             <StatCard
               title="Expired"
               value={stats?.expired ?? 0}
               icon={AlertTriangle}
               highlight={stats?.expired ? "danger" : undefined}
+              description="Subscription ended"
+              href="/admin/restaurants?status=expired"
             />
           </>
         )}
@@ -160,10 +190,10 @@ export default function AdminDashboardHome() {
 
       {/* Recent Activity */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle>Recent Activity</CardTitle>
-            <CardDescription>Last 5 admin actions on the platform</CardDescription>
+            <CardDescription>Latest admin actions across the platform</CardDescription>
           </div>
           <Link href="/admin/restaurants">
             <Button variant="ghost" size="sm">
@@ -187,11 +217,11 @@ export default function AdminDashboardHome() {
           ) : (
             <ul className="divide-y">
               {stats?.recentActivity.map((log) => (
-                <li key={log.id} className="flex items-center justify-between py-3 text-sm">
-                  <span className="capitalize text-foreground">
+                <li key={log.id} className="flex items-center justify-between py-3 text-sm gap-2">
+                  <span className="capitalize text-foreground truncate">
                     {formatAction(log.action, log.targetName, log.targetType)}
                   </span>
-                  <Badge variant="outline" className="text-xs text-muted-foreground">
+                  <Badge variant="outline" className="text-xs text-muted-foreground shrink-0 tabular-nums no-default-active-elevate">
                     {formatTimeAgo(log.createdAt)}
                   </Badge>
                 </li>

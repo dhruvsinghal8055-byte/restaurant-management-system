@@ -15,12 +15,15 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<string, string[]> = {
     "payments:manual_reconcile",
     "staff:read",
     "reports:read",
+    "customers:*",
   ],
   cashier: [
     "orders:read",
     "payments:*",
     "menu:read",
     "tables:read",
+    "customers:read",
+    "customers:create",
   ],
   server: [
     "orders:create",
@@ -28,6 +31,8 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<string, string[]> = {
     "orders:update",
     "tables:read",
     "payments:create",
+    "customers:read",
+    "customers:create",
   ],
   kitchen: [
     "orders:read",

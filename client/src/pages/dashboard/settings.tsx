@@ -24,6 +24,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { PageHeader } from "@/components/page-header";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -443,12 +445,32 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold" data-testid="text-page-title">Settings</h1>
-        <p className="text-muted-foreground">Configure your restaurant settings</p>
-      </div>
+      <PageHeader
+        title={<span data-testid="text-page-title">Settings</span>}
+        description="Configure restaurant profile, payment gateways, QR branding, and floor operations"
+      />
 
-      <div className="grid gap-6">
+      <Tabs defaultValue="general" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="general" data-testid="tab-settings-general">
+            <Store className="mr-2 h-4 w-4" />
+            General
+          </TabsTrigger>
+          <TabsTrigger value="payments" data-testid="tab-settings-payments">
+            <CreditCard className="mr-2 h-4 w-4" />
+            Payments & Gateways
+          </TabsTrigger>
+          <TabsTrigger value="qr" data-testid="tab-settings-qr">
+            <QrCode className="mr-2 h-4 w-4" />
+            QR & Branding
+          </TabsTrigger>
+          <TabsTrigger value="operations" data-testid="tab-settings-operations">
+            <Layers className="mr-2 h-4 w-4" />
+            Operations
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="general" className="mt-0 space-y-6">
         {/* Restaurant Info Card */}
         <Card>
           <CardHeader>
@@ -572,7 +594,9 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        </TabsContent>
 
+        <TabsContent value="payments" className="mt-0 space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -941,7 +965,9 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+        </TabsContent>
 
+        <TabsContent value="operations" className="mt-0 space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -970,6 +996,10 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        <OnlineOrderingSettingsCard restaurantId={restaurantId} accessToken={accessToken} />
+        </TabsContent>
+
+        <TabsContent value="qr" className="mt-0 space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -1031,7 +1061,8 @@ export default function SettingsPage() {
             />
           </CardContent>
         </Card>
-      </div>
+        </TabsContent>
+      </Tabs>
 
       {updateSettingMutation.isPending && (
         <div className="fixed bottom-4 right-4 flex items-center gap-2 rounded-lg bg-card border p-4 shadow-lg">
@@ -1341,5 +1372,266 @@ export default function SettingsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function OnlineOrderingSettingsCard({
+  restaurantId,
+  accessToken,
+}: {
+  restaurantId?: string | null;
+  accessToken?: string | null;
+}) {
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    enabled: true,
+    pickupEnabled: true,
+    deliveryEnabled: true,
+    deliveryFee: "0.00",
+    minDeliveryOrder: "0.00",
+    estimatedPrepMinutes: 20,
+    operatingHoursEnabled: false,
+    openTime: "09:00",
+    closeTime: "22:00",
+    cutoffMinutesBeforeClose: 15,
+    schedulingEnabled: true,
+  });
+
+  const { data } = useQuery<{
+    config: typeof form;
+  }>({
+    queryKey: ["/api/restaurants", restaurantId, "online-ordering", "settings"],
+    queryFn: async () => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/online-ordering/settings`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to load online ordering settings");
+      return res.json();
+    },
+    enabled: !!restaurantId && !!accessToken,
+  });
+
+  const { data: analyticsData } = useQuery<{
+    days: number;
+    currency: string;
+    analytics: {
+      totalOrders: number;
+      pickupOrders: number;
+      deliveryOrders: number;
+      scheduledOrders: number;
+      pickupRevenue: string;
+      deliveryRevenue: string;
+      totalRevenue: string;
+    };
+  }>({
+    queryKey: ["/api/restaurants", restaurantId, "online-ordering", "analytics"],
+    queryFn: async () => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/online-ordering/analytics?days=30`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to load online ordering analytics");
+      return res.json();
+    },
+    enabled: !!restaurantId && !!accessToken,
+  });
+
+  useEffect(() => {
+    if (data?.config) {
+      setForm((prev) => ({ ...prev, ...data.config }));
+    }
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/online-ordering/settings`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        credentials: "include",
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to save settings");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["/api/restaurants", restaurantId, "online-ordering", "settings"],
+      });
+      toast({ title: "Online ordering settings saved" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Online Storefront & Delivery</CardTitle>
+        <CardDescription>
+          Configure pickup, delivery fees, minimum order, and estimated prep time for your online storefront.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between p-3 rounded-lg border">
+          <div>
+            <p className="font-medium text-sm">Enable Online Storefront</p>
+            <p className="text-xs text-muted-foreground">Allow customers to browse and order without a table QR code</p>
+          </div>
+          <Switch
+            checked={form.enabled}
+            onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))}
+            data-testid="switch-online-enabled"
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between p-3 rounded-lg border">
+            <span className="text-sm font-medium">Pickup Enabled</span>
+            <Switch
+              checked={form.pickupEnabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, pickupEnabled: v }))}
+              data-testid="switch-online-pickup"
+            />
+          </div>
+          <div className="flex items-center justify-between p-3 rounded-lg border">
+            <span className="text-sm font-medium">Delivery Enabled</span>
+            <Switch
+              checked={form.deliveryEnabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, deliveryEnabled: v }))}
+              data-testid="switch-online-delivery"
+            />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <Label className="text-xs">Delivery Fee</Label>
+            <Input
+              value={form.deliveryFee}
+              onChange={(e) => setForm((f) => ({ ...f, deliveryFee: e.target.value }))}
+              data-testid="input-online-delivery-fee"
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Min. Delivery Order</Label>
+            <Input
+              value={form.minDeliveryOrder}
+              onChange={(e) => setForm((f) => ({ ...f, minDeliveryOrder: e.target.value }))}
+              data-testid="input-online-min-delivery"
+            />
+          </div>
+          <div>
+            <Label className="text-xs">Est. Prep (mins)</Label>
+            <Input
+              type="number"
+              min={5}
+              max={180}
+              value={form.estimatedPrepMinutes}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, estimatedPrepMinutes: Number(e.target.value) || 20 }))
+              }
+              data-testid="input-online-prep-mins"
+            />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between p-3 rounded-lg border">
+            <span className="text-sm font-medium">Enforce Operating Hours</span>
+            <Switch
+              checked={form.operatingHoursEnabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, operatingHoursEnabled: v }))}
+              data-testid="switch-online-hours"
+            />
+          </div>
+          <div className="flex items-center justify-between p-3 rounded-lg border">
+            <span className="text-sm font-medium">Allow Scheduled Slots</span>
+            <Switch
+              checked={form.schedulingEnabled}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, schedulingEnabled: v }))}
+              data-testid="switch-online-scheduling"
+            />
+          </div>
+        </div>
+        {form.operatingHoursEnabled && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <Label className="text-xs">Open Time (HH:MM)</Label>
+              <Input
+                value={form.openTime}
+                onChange={(e) => setForm((f) => ({ ...f, openTime: e.target.value }))}
+                data-testid="input-online-open-time"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Close Time (HH:MM)</Label>
+              <Input
+                value={form.closeTime}
+                onChange={(e) => setForm((f) => ({ ...f, closeTime: e.target.value }))}
+                data-testid="input-online-close-time"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Cutoff Before Close (mins)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={180}
+                value={form.cutoffMinutesBeforeClose}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    cutoffMinutesBeforeClose: Number(e.target.value) || 0,
+                  }))
+                }
+                data-testid="input-online-cutoff-mins"
+              />
+            </div>
+          </div>
+        )}
+        <Button
+          type="button"
+          onClick={() => saveMutation.mutate()}
+          disabled={saveMutation.isPending}
+          data-testid="button-save-online-settings"
+        >
+          {saveMutation.isPending ? "Saving..." : "Save Online Ordering Settings"}
+        </Button>
+
+        {analyticsData?.analytics && (
+          <div
+            className="grid gap-3 sm:grid-cols-3 pt-2 border-t text-xs"
+            data-testid="card-online-analytics"
+          >
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground">Pickup (30d)</p>
+              <p className="text-sm font-bold tabular-nums">
+                {analyticsData.analytics.pickupOrders} orders · {analyticsData.currency}{" "}
+                {analyticsData.analytics.pickupRevenue}
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground">Delivery (30d)</p>
+              <p className="text-sm font-bold tabular-nums">
+                {analyticsData.analytics.deliveryOrders} orders · {analyticsData.currency}{" "}
+                {analyticsData.analytics.deliveryRevenue}
+              </p>
+            </div>
+            <div className="rounded-lg border p-3">
+              <p className="text-muted-foreground">Total Online (30d)</p>
+              <p className="text-sm font-bold tabular-nums">
+                {analyticsData.analytics.totalOrders} ({analyticsData.analytics.scheduledOrders}{" "}
+                sched.) · {analyticsData.currency} {analyticsData.analytics.totalRevenue}
+              </p>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

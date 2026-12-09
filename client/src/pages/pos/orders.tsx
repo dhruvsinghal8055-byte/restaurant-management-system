@@ -11,6 +11,14 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SplitBillingDialog } from "@/components/split-billing-dialog";
+import { POSMenuGrid } from "@/components/pos/pos-menu-grid";
+import { POSOrderPanel } from "@/components/pos/pos-order-panel";
+import type { PosCartItem, PosOrderType } from "@/components/pos/types";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
   Table,
   TableBody,
@@ -33,12 +41,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import {
   Tabs,
   TabsContent,
@@ -89,6 +91,11 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { hasPermission } from "@/components/protected-route";
+import {
+  PosCustomerPicker,
+  PosCustomerHistoryDialog,
+  type PosCustomerSummary,
+} from "@/components/pos/pos-customer-picker";
 
 function parseUTCDate(dateString: string): Date {
   if (!dateString) return new Date();
@@ -113,7 +120,10 @@ interface OrderSummary {
   taxAmount: string;
   total: string;
   paidAmount: string;
+  customerId?: string | null;
   customerName: string | null;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
   guestCount: number;
   notes: string | null;
   completedAt: string | null;
@@ -139,7 +149,10 @@ interface OrderDetail {
   discountAmount: string;
   total: string;
   paidAmount: string;
+  customerId?: string | null;
   customerName: string | null;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
   guestCount: number;
   notes: string | null;
   completedAt: string | null;
@@ -195,14 +208,7 @@ interface SelectedModifier {
   groupName: string;
 }
 
-interface CartItem {
-  menuItemId: string;
-  name: string;
-  price: number;
-  quantity: number;
-  modifiers: SelectedModifier[];
-  cartKey: string;
-}
+type CartItem = PosCartItem;
 
 interface ModifierGroupData {
   id: string;
@@ -250,17 +256,41 @@ export default function OrdersPage() {
   const canUpdateOrders = hasPermission(user?.permissions || [], "orders:update");
   const canDeleteOrders = hasPermission(user?.permissions || [], "orders:delete");
   const canProcessPayments = hasPermission(user?.permissions || [], "payments:create");
+  const canReadCustomers = hasPermission(user?.permissions || [], "customers:read");
+  const canCreateCustomers = hasPermission(user?.permissions || [], "customers:create");
 
   const urlParams = new URLSearchParams(window.location.search);
   const tableId = urlParams.get("table");
+  const urlOrderType = urlParams.get("type");
+  const initialOrderType: PosOrderType =
+    urlOrderType === "takeaway" || urlOrderType === "delivery" || urlOrderType === "dine_in"
+      ? urlOrderType
+      : "dine_in";
   const isNewOrder = canCreateOrders && urlParams.get("new") === "true";
   const viewOrderId = urlParams.get("order");
   const initialTab = urlParams.get("tab") || "active";
   const highlightOrderId = urlParams.get("highlight");
 
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [orderType, setOrderType] = useState<PosOrderType>(initialOrderType);
+  const [selectedTableId, setSelectedTableId] = useState<string>(tableId || "");
+  const [guestCount, setGuestCount] = useState<number>(1);
   const [counterNumber, setCounterNumber] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomerSummary | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState(0);
+  const [historyCustomerId, setHistoryCustomerId] = useState<string | null>(null);
+  const [orderNotes, setOrderNotes] = useState("");
+  const [settleAfterCreate, setSettleAfterCreate] = useState(false);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    if (tableId) setSelectedTableId(tableId);
+    if (urlOrderType === "takeaway" || urlOrderType === "delivery" || urlOrderType === "dine_in") {
+      setOrderType(urlOrderType);
+    }
+  }, [tableId, urlOrderType]);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(viewOrderId);
   const [detailDialogOpen, setDetailDialogOpen] = useState(!!viewOrderId);
   const [highlightedOrder, setHighlightedOrder] = useState<string | null>(highlightOrderId);
@@ -519,13 +549,19 @@ export default function OrdersPage() {
   });
 
   const createOrderMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (opts?: { settle?: boolean }) => {
       const items = cart.map(item => ({
         menuItemId: item.menuItemId,
         quantity: item.quantity,
-        notes: "",
+        notes: item.notes || "",
         modifiers: item.modifiers.map(m => ({ id: m.id, name: m.name, price: m.price })),
       }));
+      const effectiveTableId = orderType === "dine_in" ? (selectedTableId || null) : null;
+      const formattedCustomerName = counterNumber.trim()
+        ? (orderType === "dine_in" && !effectiveTableId && /^\d+$/.test(counterNumber.trim())
+            ? `Stand #${counterNumber.trim()}`
+            : counterNumber.trim())
+        : undefined;
       const res = await fetch(`/api/restaurants/${restaurantId}/orders`, {
         method: "POST",
         headers: {
@@ -534,25 +570,39 @@ export default function OrdersPage() {
         },
         credentials: "include",
         body: JSON.stringify({
-          tableId: tableId || null,
+          tableId: effectiveTableId,
+          orderType,
+          guestCount: orderType === "dine_in" ? guestCount : 1,
           items,
-          notes: "",
+          notes: orderNotes.trim() || "",
           source: "pos",
-          customerName: counterNumber ? `Stand #${counterNumber}` : undefined,
+          customerId: selectedCustomer?.id || undefined,
+          customerName: formattedCustomerName,
+          customerPhone: customerPhone.trim() || undefined,
+          customerEmail: selectedCustomer?.email || undefined,
+          redeemPoints: redeemPoints > 0 ? redeemPoints : undefined,
         }),
       });
       if (!res.ok) {
         const error = await res.json().catch(() => ({}));
         throw new Error(error.message || error.error || "Failed to create order");
       }
-      return res.json();
+      const data = await res.json();
+      return { data, settle: opts?.settle ?? settleAfterCreate };
     },
-    onSuccess: (data) => {
+    onSuccess: ({ data, settle }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "orders"] });
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "tables"] });
       setCart([]);
       setCounterNumber("");
+      setCustomerPhone("");
+      setSelectedCustomer(null);
+      setRedeemPoints(0);
+      setOrderNotes("");
+      setGuestCount(1);
+      setMobileCartOpen(false);
+      setSettleAfterCreate(false);
       const newOrder = data.order || data;
       const orderId = newOrder.id;
       const orderNumber = newOrder.orderNumber || "";
@@ -566,10 +616,15 @@ export default function OrdersPage() {
       setSelectedPayMethod(defaultPayMethod);
       setTipAmount("0");
       setPayOrderStatus("pending");
-      setPayDialogOpen(false);
+      setPayDialogOpen(Boolean(settle));
       setLocation("/pos/orders");
+      toast({
+        title: settle ? "Order created — collect payment" : "Order sent to kitchen",
+        description: `Order #${orderNumber}`,
+      });
     },
     onError: (error: Error) => {
+      setSettleAfterCreate(false);
       toast({ title: "Error", description: error.message, variant: "destructive" });
     },
   });
@@ -612,6 +667,33 @@ export default function OrdersPage() {
     },
   });
 
+  const dispatchOnlineOrderMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/orders/${orderId}/dispatch`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({}));
+        throw new Error(error.message || error.error || "Failed to dispatch order");
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "stats"] });
+      toast({ title: data.message || "Order dispatched" });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Dispatch failed", description: error.message, variant: "destructive" });
+    },
+  });
+
   const openCancelDialog = (orderId: string) => {
     setCancelOrderId(orderId);
     setCancelReason("");
@@ -632,7 +714,7 @@ export default function OrdersPage() {
       const payload = items.map(item => ({
         menuItemId: item.menuItemId,
         quantity: item.quantity,
-        notes: "",
+        notes: item.notes || "",
         modifiers: item.modifiers.map(m => ({ id: m.id, name: m.name, price: m.price })),
       }));
       const res = await fetch(`/api/restaurants/${restaurantId}/orders/${orderId}/items`, {
@@ -931,6 +1013,11 @@ export default function OrdersPage() {
   const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const addItemsCartTotal = addItemsCart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
+  const updateCartItemNote = (cartKey: string, note: string, targetCart: "new" | "add") => {
+    const setter = targetCart === "new" ? setCart : setAddItemsCart;
+    setter(prev => prev.map(item => item.cartKey === cartKey ? { ...item, notes: note } : item));
+  };
+
   const getStatusBadge = (status: string) => {
     const statusInfo = ORDER_STATUSES.find(s => s.value === status);
     if (!statusInfo) return <Badge variant="outline">{status}</Badge>;
@@ -971,176 +1058,122 @@ export default function OrdersPage() {
   const renderMenuPicker = (targetCart: "new" | "add") => {
     const currentCart = targetCart === "new" ? cart : addItemsCart;
     const currentTotal = targetCart === "new" ? cartTotal : addItemsCartTotal;
+    const currentCount = currentCart.reduce((sum, i) => sum + i.quantity, 0);
+
+    const orderPanel = (
+      <POSOrderPanel
+        mode={targetCart}
+        cart={currentCart}
+        currencySymbol={sym}
+        orderType={orderType}
+        onOrderTypeChange={setOrderType}
+        selectedTableId={selectedTableId}
+        onTableChange={setSelectedTableId}
+        tables={tablesData || []}
+        guestCount={guestCount}
+        onGuestCountChange={setGuestCount}
+        customerName={counterNumber}
+        onCustomerNameChange={setCounterNumber}
+        customerPhone={customerPhone}
+        onCustomerPhoneChange={setCustomerPhone}
+        customerPicker={
+          targetCart === "new" ? (
+            <PosCustomerPicker
+              restaurantId={restaurantId}
+              accessToken={accessToken}
+              currencySymbol={sym}
+              orderSubtotal={currentCart.reduce((sum, i) => sum + i.price * i.quantity, 0)}
+              canReadCustomers={canReadCustomers}
+              canCreateCustomers={canCreateCustomers}
+              selectedCustomer={selectedCustomer}
+              onSelectCustomer={(c) => {
+                setSelectedCustomer(c);
+                setRedeemPoints(0);
+                if (c) {
+                  setCounterNumber(c.name);
+                  setCustomerPhone(c.phone || "");
+                } else {
+                  setCounterNumber("");
+                  setCustomerPhone("");
+                }
+              }}
+              redeemPoints={redeemPoints}
+              onRedeemPointsChange={setRedeemPoints}
+              onViewHistory={(id) => setHistoryCustomerId(id)}
+            />
+          ) : undefined
+        }
+        orderNotes={orderNotes}
+        onOrderNotesChange={setOrderNotes}
+        onUpdateQuantity={(cartKey, delta) => updateCartQuantity(cartKey, delta, targetCart)}
+        onUpdateItemNote={(cartKey, note) => updateCartItemNote(cartKey, note, targetCart)}
+        onRemoveItem={(cartKey) => removeFromCart(cartKey, targetCart)}
+        onClearCart={targetCart === "new" ? () => setCart([]) : () => setAddItemsCart([])}
+        isSubmitting={targetCart === "new" ? createOrderMutation.isPending : addItemsMutation.isPending}
+        canProcessPayments={canProcessPayments}
+        hasPayMethod={hasPayMethod}
+        onSubmitOrder={() => {
+          if (targetCart === "new") {
+            setSettleAfterCreate(false);
+            createOrderMutation.mutate({ settle: false });
+          } else if (detailOrderId) {
+            addItemsMutation.mutate({ orderId: detailOrderId, items: addItemsCart });
+          }
+        }}
+        onSaveAndSettle={
+          targetCart === "new"
+            ? () => {
+                setSettleAfterCreate(true);
+                createOrderMutation.mutate({ settle: true });
+              }
+            : undefined
+        }
+      />
+    );
 
     return (
-      <div className="flex-1 flex overflow-hidden">
-        <div className="flex-1 overflow-hidden flex flex-col">
-          <div className="p-4 border-b">
-            <h2 className="font-medium" data-testid="text-menu-items-header">Menu Items</h2>
-            <p className="text-sm text-muted-foreground">Select items to add to the order</p>
-          </div>
+      <div className="flex-1 flex overflow-hidden relative">
+        <POSMenuGrid
+          categories={categories || []}
+          menuItems={menuItems || []}
+          cart={currentCart}
+          currencySymbol={sym}
+          isLoading={loadingItems}
+          onAddItem={(item) => addToCart(item, targetCart)}
+          onNavigateToMenuManager={() => setLocation("/dashboard/menu")}
+        />
 
-          {loadingItems ? (
-            <div className="p-4 space-y-4">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full" />)}
-            </div>
-          ) : categories && categories.length > 0 && menuItems && menuItems.filter(i => i.isAvailable).length > 0 ? (
-            <ScrollArea className="flex-1 p-4">
-              <Accordion type="multiple" defaultValue={categories.map(c => c.id)} className="space-y-2">
-                {categories.map(category => {
-                  const categoryItems = getItemsByCategory(category.id);
-                  if (categoryItems.length === 0) return null;
-                  return (
-                    <AccordionItem key={category.id} value={category.id} className="border rounded-md">
-                      <AccordionTrigger className="px-4 hover:no-underline" data-testid={`accordion-category-${category.id}`}>
-                        <span className="font-medium">{category.name}</span>
-                        <Badge variant="secondary" className="ml-2 no-default-active-elevate">{categoryItems.length}</Badge>
-                      </AccordionTrigger>
-                      <AccordionContent className="px-4 pb-4">
-                        <div className="grid gap-2">
-                          {categoryItems.map(item => {
-                            const inCartCount = currentCart.filter(c => c.menuItemId === item.id).reduce((sum, c) => sum + c.quantity, 0);
-                            return (
-                              <div
-                                key={item.id}
-                                className="flex items-center justify-between p-3 rounded-md border cursor-pointer hover-elevate"
-                                onClick={() => addToCart(item, targetCart)}
-                                data-testid={`menu-item-${item.id}`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-medium">{item.name}</p>
-                                  {item.description && (
-                                    <p className="text-sm text-muted-foreground line-clamp-1">{item.description}</p>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-3 ml-2">
-                                  <span className="font-semibold">{sym}{parseFloat(item.price).toFixed(2)}</span>
-                                  {inCartCount > 0 ? (
-                                    <Badge variant="secondary" className="no-default-active-elevate">{inCartCount}</Badge>
-                                  ) : (
-                                    <Button size="icon" variant="ghost">
-                                      <Plus className="h-4 w-4" />
-                                    </Button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  );
-                })}
-              </Accordion>
-            </ScrollArea>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8">
-              <UtensilsCrossed className="h-12 w-12 text-muted-foreground" />
-              <h3 className="mt-4 text-lg font-medium">No menu items available</h3>
-              <p className="text-muted-foreground text-center mt-1">
-                Create categories and items in the Menu Manager first.
-              </p>
-              <Button className="mt-4" variant="outline" onClick={() => setLocation("/dashboard/menu")} data-testid="button-go-to-menu">
-                Go to Menu Manager
-              </Button>
-            </div>
-          )}
+        {/* Desktop & Tablet Persistent Order Panel */}
+        <aside className="hidden md:flex w-80 xl:w-96 shrink-0 flex-col border-l">
+          {orderPanel}
+        </aside>
+
+        {/* Mobile Sticky Bottom Cart Bar */}
+        <div className="md:hidden fixed bottom-14 inset-x-0 z-20 border-t bg-background/95 backdrop-blur-md p-3 shadow-lg">
+          <Button
+            type="button"
+            className="w-full justify-between h-11"
+            onClick={() => setMobileCartOpen(true)}
+            data-testid="button-mobile-view-cart"
+          >
+            <span className="flex items-center gap-2">
+              <ShoppingCart className="h-4 w-4" />
+              <span>View Ticket ({currentCount})</span>
+            </span>
+            <span className="font-bold tabular-nums">
+              {sym}
+              {currentTotal.toFixed(2)}
+            </span>
+          </Button>
         </div>
 
-        <div className="w-80 border-l flex flex-col bg-muted/30">
-          <div className="p-4 border-b flex items-center gap-2">
-            <ShoppingCart className="h-5 w-5" />
-            <h2 className="font-medium">{targetCart === "new" ? "New Order" : "Add Items"}</h2>
-            <Badge variant="secondary" className="no-default-active-elevate">{currentCart.reduce((sum, i) => sum + i.quantity, 0)}</Badge>
-          </div>
-
-          <ScrollArea className="flex-1 p-4">
-            {currentCart.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <ShoppingCart className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p>Cart is empty</p>
-                <p className="text-sm">Click items to add them</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {currentCart.map(item => (
-                  <Card key={item.cartKey} className="p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium truncate">{item.name}</p>
-                        {item.modifiers && item.modifiers.length > 0 && (
-                          <div className="mt-0.5">
-                            {item.modifiers.map(mod => (
-                              <p key={mod.id} className="text-xs text-muted-foreground">
-                                + {mod.name} {parseFloat(mod.price) > 0 && `(${sym}${parseFloat(mod.price).toFixed(2)})`}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                        <p className="text-sm text-muted-foreground">{sym}{item.price.toFixed(2)} each</p>
-                      </div>
-                      <Button size="icon" variant="ghost" onClick={() => removeFromCart(item.cartKey, targetCart)}>
-                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                      </Button>
-                    </div>
-                    <div className="flex items-center justify-between mt-2">
-                      <div className="flex items-center gap-2">
-                        <Button size="icon" variant="outline" onClick={() => updateCartQuantity(item.cartKey, -1, targetCart)} data-testid={`button-decrease-${item.cartKey}`}>
-                          <Minus className="h-3 w-3" />
-                        </Button>
-                        <span className="w-8 text-center font-medium">{item.quantity}</span>
-                        <Button size="icon" variant="outline" onClick={() => updateCartQuantity(item.cartKey, 1, targetCart)} data-testid={`button-increase-${item.cartKey}`}>
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
-                      <span className="font-semibold">{sym}{(item.price * item.quantity).toFixed(2)}</span>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-
-          <div className="p-4 border-t space-y-3">
-            <div className="flex items-center justify-between text-lg font-semibold">
-              <span>Total</span>
-              <span>{sym}{currentTotal.toFixed(2)}</span>
-            </div>
-            {targetCart === "new" ? (
-              <Button
-                className="w-full"
-                size="lg"
-                disabled={cart.length === 0 || createOrderMutation.isPending}
-                onClick={() => createOrderMutation.mutate()}
-                data-testid="button-place-order"
-              >
-                {createOrderMutation.isPending ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating Order...</>
-                ) : (
-                  <><CheckCircle className="mr-2 h-4 w-4" />Place Order</>
-                )}
-              </Button>
-            ) : (
-              <Button
-                className="w-full"
-                size="lg"
-                disabled={addItemsCart.length === 0 || addItemsMutation.isPending}
-                onClick={() => {
-                  if (detailOrderId) {
-                    addItemsMutation.mutate({ orderId: detailOrderId, items: addItemsCart });
-                  }
-                }}
-                data-testid="button-add-items-to-order"
-              >
-                {addItemsMutation.isPending ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Adding Items...</>
-                ) : (
-                  <><Plus className="mr-2 h-4 w-4" />Add to Order</>
-                )}
-              </Button>
-            )}
-          </div>
-        </div>
+        {/* Mobile Cart Drawer / Sheet */}
+        <Sheet open={mobileCartOpen} onOpenChange={setMobileCartOpen}>
+          <SheetContent side="bottom" className="h-[85vh] p-0 flex flex-col rounded-t-2xl">
+            <SheetTitle className="sr-only">Order Ticket</SheetTitle>
+            {orderPanel}
+          </SheetContent>
+        </Sheet>
       </div>
     );
   };
@@ -1251,31 +1284,37 @@ export default function OrdersPage() {
   );
 
   if (isNewOrder) {
+    const selectedTableObj = tablesData?.find((t) => t.id === selectedTableId);
     return (
-      <div className="h-full flex flex-col">
-        <div className="flex items-center gap-4 p-4 border-b flex-wrap">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/pos/orders")} data-testid="button-back">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-          <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-semibold" data-testid="text-new-order-title">New Order</h1>
-            <p className="text-sm text-muted-foreground">
-              {tableId ? `Table selected` : "Counter order"}
-            </p>
-          </div>
-          {!tableId && (
-            <div className="flex items-center gap-2">
-              <label className="text-sm font-medium whitespace-nowrap">Stand #</label>
-              <Input
-                type="text"
-                value={counterNumber}
-                onChange={(e) => setCounterNumber(e.target.value)}
-                placeholder="e.g. 12"
-                className="w-24"
-                data-testid="input-counter-number"
-              />
+      <div className="h-full flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b bg-card shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => setLocation("/pos/orders")} data-testid="button-back">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-semibold leading-tight" data-testid="text-new-order-title">
+                New POS Order
+              </h1>
+              <p className="text-xs text-muted-foreground truncate">
+                {orderType === "dine_in"
+                  ? selectedTableObj
+                    ? `Dine-In · Table ${selectedTableObj.number}`
+                    : "Dine-In · Counter / Walk-in"
+                  : orderType === "takeaway"
+                    ? "Takeaway Order"
+                    : "Delivery Order"}
+              </p>
             </div>
-          )}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs shrink-0"
+            onClick={() => setLocation("/pos/tables")}
+          >
+            Floor View
+          </Button>
         </div>
         {renderMenuPicker("new")}
         {renderModifierDialog()}
@@ -1391,6 +1430,19 @@ export default function OrdersPage() {
                           <Eye className="mr-1 h-3.5 w-3.5" />
                           View
                         </Button>
+                        {order.status === "ready" &&
+                          ["pickup", "delivery"].includes(order.orderType) &&
+                          canUpdateOrders && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => dispatchOnlineOrderMutation.mutate(order.id)}
+                              disabled={dispatchOnlineOrderMutation.isPending}
+                              data-testid={`button-dispatch-order-${order.id}`}
+                            >
+                              {order.orderType === "delivery" ? "Dispatch Delivery" : "Pickup Handoff"}
+                            </Button>
+                          )}
                         {nextStatus && nextStatus !== "completed" && canUpdateOrders && (
                           <Button
                             size="sm"
@@ -1640,6 +1692,27 @@ export default function OrdersPage() {
                       {formatDateTime(orderDetailData.order.createdAt)}
                       {
                         orderDetailData.order.customerName && <p>Customer Name: <b>{orderDetailData.order.customerName}</b></p>
+                      }
+                      {
+                        (orderDetailData.order.customerPhone || orderDetailData.order.customerEmail) && (
+                          <p className="text-xs">
+                            {[orderDetailData.order.customerPhone, orderDetailData.order.customerEmail].filter(Boolean).join(" · ")}
+                          </p>
+                        )
+                      }
+                      {
+                        orderDetailData.order.customerId && canReadCustomers && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-fit h-7 text-xs mt-1"
+                            onClick={() => setHistoryCustomerId(orderDetailData.order.customerId!)}
+                            data-testid="button-order-customer-history"
+                          >
+                            View Customer History
+                          </Button>
+                        )
                       }
                     </DialogDescription>
 
@@ -2127,6 +2200,13 @@ export default function OrdersPage() {
         }}
         order={splitOrder as any}
         availableMethods={availablePayMethods}
+      />
+      <PosCustomerHistoryDialog
+        restaurantId={restaurantId}
+        accessToken={accessToken}
+        currency={currencyCode}
+        customerId={historyCustomerId}
+        onClose={() => setHistoryCustomerId(null)}
       />
     </div>
   );

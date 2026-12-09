@@ -46,6 +46,7 @@ import {
 import LuxeDarkTheme from "./themes/luxe-dark";
 import FreshMinimalTheme from "./themes/fresh-minimal";
 import WarmSpiceTheme from "./themes/warm-spice";
+import { QrServiceRequestButton } from "@/components/qr-service-request-button";
 
 type QrTemplate = "luxe-dark" | "fresh-minimal" | "warm-spice" | "classic" | "bento" | "minimal";
 
@@ -455,6 +456,8 @@ export default function QROrderingPage({ token }: { token: string }) {
   const [selectedCategory, setSelectedCategory] = useState<string>("");
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
 
   const { data: tokenData, isLoading: loadingToken, error: tokenError } = useQuery<TokenData>({
     queryKey: ["/api/order", token],
@@ -538,6 +541,8 @@ export default function QROrderingPage({ token }: { token: string }) {
           tableId: selectedTable || tokenData?.table?.id,
           paymentMethod: selectedPaymentMethod || undefined,
           customerName,
+          customerPhone: customerPhone.trim() || undefined,
+          customerEmail: customerEmail.trim() || undefined,
           items: cart.map((ci) => ({
             menuItemId: ci.menuItem.id,
             name: ci.menuItem.name,
@@ -569,7 +574,12 @@ export default function QROrderingPage({ token }: { token: string }) {
       setSelectedPaymentMethod("");
       const orderId = data.orderId || data.order?.id;
       if (orderId) {
-        setLocation(`/order/status/${orderId}?token=${data.trackingToken}`);
+        try {
+          sessionStorage.setItem(`qr_order_token_${orderId}`, token);
+        } catch {
+          // ignore
+        }
+        setLocation(`/order/status/${orderId}?token=${data.trackingToken}&qr=${encodeURIComponent(token)}`);
       }
     },
     onError: (error) => {
@@ -755,6 +765,28 @@ export default function QROrderingPage({ token }: { token: string }) {
                   <label className="text-sm font-medium">Your Name</label>
                   <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g., Alice" />
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground">Phone (optional)</label>
+                    <Input
+                      type="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="+1 555 0100"
+                      data-testid="input-qr-customer-phone"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-muted-foreground">Email (optional)</label>
+                    <Input
+                      type="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      data-testid="input-qr-customer-email"
+                    />
+                  </div>
+                </div>
                 <div className="flex justify-between text-lg font-semibold">
                   <span>Total</span>
                   <span>{currency}{cartTotal.toFixed(2)}</span>
@@ -814,6 +846,11 @@ export default function QROrderingPage({ token }: { token: string }) {
             currency={currency}
           />
         )}
+
+        <QrServiceRequestButton
+          token={token}
+          tableLabel={tokenData.table?.label || (tokenData.table?.number ? `Table ${tokenData.table.number}` : null)}
+        />
       </div>
     );
   }
@@ -953,6 +990,28 @@ export default function QROrderingPage({ token }: { token: string }) {
                       data-testid="input-customer-name"
                     />
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground">Phone (optional)</label>
+                      <Input
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="+1 555 0100"
+                        data-testid="input-qr-customer-phone"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground">Email (optional)</label>
+                      <Input
+                        type="email"
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        data-testid="input-qr-customer-email"
+                      />
+                    </div>
+                  </div>
                   <div className="flex justify-between text-lg font-semibold">
                     <span>Total</span>
                     <span data-testid="text-cart-total">{currency}{cartTotal.toFixed(2)}</span>
@@ -1008,6 +1067,11 @@ export default function QROrderingPage({ token }: { token: string }) {
                       {availableQrPayMethods.length === 0 && (
                         <p className="text-sm text-muted-foreground text-center py-2">
                           No online payment methods available. Please contact staff.
+                        </p>
+                      )}
+                      {selectedPaymentMethod === "cash" && (
+                        <p className="text-xs text-muted-foreground rounded-lg bg-muted/60 px-3 py-2">
+                          Your order will be sent to the kitchen. Please pay cash to restaurant staff.
                         </p>
                       )}
                       <div className="flex gap-2">
@@ -1287,6 +1351,11 @@ export default function QROrderingPage({ token }: { token: string }) {
           currency={currency}
         />
       )}
+
+      <QrServiceRequestButton
+        token={token}
+        tableLabel={tokenData.table?.label || (tokenData.table?.number ? `Table ${tokenData.table.number}` : null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -47,6 +47,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Plus,
   Users,
@@ -55,6 +57,8 @@ import {
   Trash2,
   Shield,
   Pencil,
+  Search,
+  KeyRound,
 } from "lucide-react";
 
 interface StaffMember {
@@ -112,6 +116,10 @@ export default function StaffManager() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<StaffMember | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StaffMember | null>(null);
+  const [rolesDialogOpen, setRolesDialogOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const { data: staff, isLoading } = useQuery<StaffMember[]>({
     queryKey: ["/api/restaurants", restaurantId, "staff"],
@@ -274,18 +282,111 @@ export default function StaffManager() {
     return <Badge variant="outline">{roleName}</Badge>;
   };
 
+  const availableRoleNames = useMemo(() => {
+    const names = new Set<string>();
+    staff?.forEach((s) => s.roleName && names.add(s.roleName.toLowerCase()));
+    rolesData?.forEach((r) => r.name && names.add(r.name.toLowerCase()));
+    return Array.from(names);
+  }, [staff, rolesData]);
+
+  const filteredStaff = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (staff || []).filter((m) => {
+      if (roleFilter !== "all" && m.roleName.toLowerCase() !== roleFilter) return false;
+      if (statusFilter === "active" && !m.isActive) return false;
+      if (statusFilter === "inactive" && m.isActive) return false;
+      if (!q) return true;
+      const fullName = `${m.firstName} ${m.lastName}`.toLowerCase();
+      return fullName.includes(q) || m.email.toLowerCase().includes(q);
+    });
+  }, [staff, searchQuery, roleFilter, statusFilter]);
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold" data-testid="text-page-title">Staff Manager</h1>
-          <p className="text-muted-foreground">Manage your restaurant staff and roles</p>
+      <PageHeader
+        title={<span data-testid="text-page-title">Staff Directory</span>}
+        description="Manage team members, roles, and access permissions"
+        badge={
+          staff ? (
+            <Badge variant="secondary" className="tabular-nums no-default-active-elevate">
+              {staff.length} {staff.length === 1 ? "member" : "members"}
+            </Badge>
+          ) : undefined
+        }
+        actions={
+          <>
+            {rolesData && rolesData.length > 0 && (
+              <Button variant="outline" onClick={() => setRolesDialogOpen(true)} data-testid="button-view-roles">
+                <KeyRound className="h-4 w-4" />
+                Role Permissions
+              </Button>
+            )}
+            <Button onClick={() => setDialogOpen(true)} data-testid="button-add-staff">
+              <Plus className="h-4 w-4" />
+              Add Staff
+            </Button>
+          </>
+        }
+      />
+
+      {/* Search & Filters */}
+      {staff && staff.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-2xs">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                type="search"
+                placeholder="Search staff by name or email..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-9 h-9 bg-background"
+                data-testid="input-search-staff"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              {(["all", "active", "inactive"] as const).map((st) => (
+                <Button
+                  key={st}
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === st ? "default" : "outline"}
+                  className="h-8 capitalize text-xs"
+                  onClick={() => setStatusFilter(st)}
+                >
+                  {st}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {availableRoleNames.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={roleFilter === "all" ? "secondary" : "ghost"}
+                className="h-7 text-xs"
+                onClick={() => setRoleFilter("all")}
+              >
+                All Roles
+              </Button>
+              {availableRoleNames.map((roleName) => (
+                <Button
+                  key={roleName}
+                  type="button"
+                  size="sm"
+                  variant={roleFilter === roleName ? "secondary" : "ghost"}
+                  className="h-7 text-xs capitalize"
+                  onClick={() => setRoleFilter(roleName)}
+                >
+                  {roleName}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
-        <Button onClick={() => setDialogOpen(true)} data-testid="button-add-staff">
-          <Plus className="mr-2 h-4 w-4" />
-          Add Staff
-        </Button>
-      </div>
+      )}
 
       {isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -301,9 +402,9 @@ export default function StaffManager() {
             </Card>
           ))}
         </div>
-      ) : staff && staff.length > 0 ? (
+      ) : filteredStaff.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {staff.map((member) => (
+          {filteredStaff.map((member) => (
             <Card key={member.id} data-testid={`card-staff-${member.id}`}>
               <CardHeader className="flex flex-row items-start gap-4">
                 <Avatar className="h-12 w-12">
@@ -370,6 +471,14 @@ export default function StaffManager() {
             </Card>
           ))}
         </div>
+      ) : staff && staff.length > 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <Search className="h-10 w-10 text-muted-foreground/50" />
+            <h3 className="mt-3 text-base font-medium">No matching staff members</h3>
+            <p className="text-sm text-muted-foreground mt-1">Try adjusting your search or role/status filters.</p>
+          </CardContent>
+        </Card>
       ) : (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
@@ -590,6 +699,49 @@ export default function StaffManager() {
               </DialogFooter>
             </form>
           </Form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={rolesDialogOpen} onOpenChange={setRolesDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Role Permissions Reference</DialogTitle>
+            <DialogDescription>
+              Read-only overview of capabilities assigned to each restaurant role.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {rolesData?.map((role) => (
+              <div key={role.id} className="rounded-xl border p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {getRoleBadge(role.name)}
+                    {role.isSystemRole && (
+                      <StatusBadge tone="neutral" dot={false}>System Role</StatusBadge>
+                    )}
+                  </div>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {role.permissions?.includes("*")
+                      ? "Full Access (*)"
+                      : `${role.permissions?.length || 0} permissions`}
+                  </span>
+                </div>
+                {role.description && (
+                  <p className="text-xs text-muted-foreground">{role.description}</p>
+                )}
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {role.permissions?.map((perm) => (
+                    <Badge key={perm} variant="outline" className="text-[11px] font-mono no-default-active-elevate">
+                      {perm}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRolesDialogOpen(false)}>Close</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { getCurrencySymbol } from "@/lib/currency";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PrepRecipesTab } from "@/components/inventory/prep-recipes-tab";
 import {
   Tooltip,
   TooltipContent,
@@ -53,6 +56,8 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
+  UtensilsCrossed,
+  Package,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -227,19 +232,31 @@ function RecipeBuilderTab({ restaurantId }: { restaurantId: string }) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          Link inventory ingredients to menu items to track food costs.
-        </p>
-        <Button
-          size="sm"
-          onClick={() => setAddOpen(true)}
-        >
-          <Plus className="h-4 w-4 mr-2" />
-          Add Ingredient
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title={<span data-testid="text-page-title">Recipe Costing</span>}
+        description="Link inventory ingredients to menu items to track food costs and margins"
+        actions={
+          <>
+            <Link href="/dashboard/menu">
+              <Button variant="outline" size="sm">
+                <UtensilsCrossed className="h-4 w-4" />
+                Menu
+              </Button>
+            </Link>
+            <Link href="/dashboard/inventory">
+              <Button variant="outline" size="sm">
+                <Package className="h-4 w-4" />
+                Inventory
+              </Button>
+            </Link>
+            <Button size="sm" onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" />
+              Add Ingredient
+            </Button>
+          </>
+        }
+      />
 
       {menuItems.length === 0 ? (
         <Card>
@@ -692,6 +709,10 @@ if (!hasRecipeFeature) {
             <TrendingUp className="h-4 w-4 mr-2" />
             Profit Report
           </TabsTrigger>
+          <TabsTrigger value="prep" data-testid="tab-prep-recipes">
+            <FlaskConical className="h-4 w-4 mr-2" />
+            Prep Recipes &amp; Batches
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="builder" className="mt-4">
@@ -700,6 +721,10 @@ if (!hasRecipeFeature) {
 
         <TabsContent value="profit" className="mt-4">
           <ProfitReportTab restaurantId={restaurantId} />
+        </TabsContent>
+
+        <TabsContent value="prep" className="mt-4">
+          <PrepRecipesTab restaurantId={restaurantId} />
         </TabsContent>
       </Tabs>
     </div>

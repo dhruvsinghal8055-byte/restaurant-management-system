@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -46,7 +47,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { PurchasingTabs, type SupplierRecord } from "@/components/inventory/purchasing-tabs";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { PurchasingTabs, type ReorderPrefillRequest, type SupplierRecord } from "@/components/inventory/purchasing-tabs";
 import { WasteTab } from "@/components/inventory/waste-tab";
 import { StocktakeTab } from "@/components/inventory/stocktake-tab";
 import { InventoryReportsTab } from "@/components/inventory/reports-tab";
@@ -62,7 +65,15 @@ import {
   CheckCircle2,
   ArrowUpCircle,
   ArrowDownCircle,
+  Search,
+  ShoppingCart,
+  FlaskConical,
+  Boxes,
+  ClipboardList,
+  BarChart3,
 } from "lucide-react";
+import { BatchesTab } from "@/components/inventory/batches-tab";
+import { ProcurementAnalyticsTab } from "@/components/inventory/procurement-analytics-tab";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -357,102 +368,264 @@ export default function InventoryPage() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
+  const [activeTab, setActiveTab] = useState<string>("items");
+  const [itemSearch, setItemSearch] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "low" | "out" | "healthy">("all");
+  const [reorderRequest, setReorderRequest] = useState<ReorderPrefillRequest | null>(null);
+
+  const inventoryGroups = [
+    {
+      id: "stock",
+      label: "Stock & Alerts",
+      icon: Boxes,
+      tabs: ["items", "alerts"],
+    },
+    {
+      id: "purchasing",
+      label: "Purchasing",
+      icon: ShoppingCart,
+      tabs: ["purchase-orders", "suppliers"],
+    },
+    {
+      id: "operations",
+      label: "Operations",
+      icon: ClipboardList,
+      tabs: ["stocktake", "waste"],
+    },
+    {
+      id: "insights",
+      label: "Valuation & Ledger",
+      icon: BarChart3,
+      tabs: ["reports", "transactions"],
+    },
+  ] as const;
+
+  const activeGroup =
+    inventoryGroups.find((g) => (g.tabs as readonly string[]).includes(activeTab)) ||
+    inventoryGroups[0];
+
+  const triggerReorder = (item: InventoryItem) => {
+    const curr = parseFloat(item.currentStock);
+    const min = parseFloat(item.minStockLevel);
+    const suggestedQty = Math.max(1, min > 0 ? Math.ceil(min * 2 - curr) : 10);
+    setReorderRequest({
+      inventoryItemId: item.id,
+      quantityOrdered: suggestedQty.toFixed(2),
+      unitCost: parseFloat(item.costPerUnit || "0").toFixed(2),
+      supplierId: item.supplierId ?? null,
+      nonce: Date.now(),
+    });
+    setActiveTab("purchase-orders");
+  };
+
+  const filteredItems = useMemo(() => {
+    const list = items || [];
+    const q = itemSearch.trim().toLowerCase();
+    return list.filter((item) => {
+      const curr = parseFloat(item.currentStock);
+      const min = parseFloat(item.minStockLevel);
+      const isOut = curr <= 0;
+      const isLow = curr > 0 && curr <= min;
+      if (stockFilter === "out" && !isOut) return false;
+      if (stockFilter === "low" && !isLow) return false;
+      if (stockFilter === "healthy" && (isOut || isLow)) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.sku && item.sku.toLowerCase().includes(q)) ||
+        (item.supplier && item.supplier.toLowerCase().includes(q)) ||
+        (item.storageLocation && item.storageLocation.toLowerCase().includes(q))
+      );
+    });
+  }, [items, itemSearch, stockFilter]);
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold" data-testid="text-page-title">
-            Inventory
-          </h1>
-          <p className="text-muted-foreground">Track stock levels, log transactions and manage alerts</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setTxDialogOpen(true)}>
-            <ArrowUpCircle className="mr-2 h-4 w-4" />
-            Log Transaction
-          </Button>
-          <Button onClick={() => { setEditingItem(null); itemForm.reset(); setItemDialogOpen(true); }}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Item
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={<span data-testid="text-page-title">Inventory & Purchasing</span>}
+        description="Track stock levels, manage suppliers & POs, log waste, and reconcile stocktakes"
+        actions={
+          <>
+            <Link href="/dashboard/recipe-costing">
+              <Button variant="outline" size="sm">
+                <FlaskConical className="h-4 w-4" />
+                Recipe Costing
+              </Button>
+            </Link>
+            <Button variant="outline" onClick={() => setTxDialogOpen(true)}>
+              <ArrowUpCircle className="h-4 w-4" />
+              Log Transaction
+            </Button>
+            <Button onClick={() => { setEditingItem(null); itemForm.reset(); setItemDialogOpen(true); }}>
+              <Plus className="h-4 w-4" />
+              Add Item
+            </Button>
+          </>
+        }
+      />
 
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Total Items</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Total Items</CardTitle>
             <Package className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{summary?.totalItems ?? "—"}</p>
+            <p className="text-2xl font-bold tabular-nums">{summary?.totalItems ?? "—"}</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Low Stock</CardTitle>
-            <TrendingDown className="h-4 w-4 text-yellow-500" />
+            <CardTitle className="text-sm font-medium text-muted-foreground">Low Stock</CardTitle>
+            <TrendingDown className="h-4 w-4 text-status-warning" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold text-yellow-600">{summary?.lowStockCount ?? "—"}</p>
+            <p className="text-2xl font-bold tabular-nums text-status-warning">{summary?.lowStockCount ?? "—"}</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Active Alerts</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-red-500" />
+            <CardTitle className="text-sm font-medium text-muted-foreground">Active Alerts</CardTitle>
+            <AlertTriangle className="h-4 w-4 text-status-danger" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold text-red-600">{summary?.activeAlertsCount ?? "—"}</p>
+            <p className="text-2xl font-bold tabular-nums text-status-danger">{summary?.activeAlertsCount ?? "—"}</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Stock Value</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Stock Value</CardTitle>
             <DollarSign className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{formatPrice(summary?.totalStockValue ?? "0.00", user?.currency || DEFAULT_CURRENCY_CODE)}</p>
+            <p className="text-2xl font-bold tabular-nums">{formatPrice(summary?.totalStockValue ?? "0.00", user?.currency || DEFAULT_CURRENCY_CODE)}</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Tabs */}
-      <Tabs defaultValue="items">
-        <TabsList>
-          <TabsTrigger value="items">Items</TabsTrigger>
-          <TabsTrigger value="suppliers" data-testid="tab-suppliers">Suppliers</TabsTrigger>
-          <TabsTrigger value="purchase-orders" data-testid="tab-purchase-orders">Purchase Orders</TabsTrigger>
-          <TabsTrigger value="waste" data-testid="tab-waste">Waste & Spoilage</TabsTrigger>
-          <TabsTrigger value="stocktake" data-testid="tab-stocktake">Stocktake</TabsTrigger>
-          <TabsTrigger value="reports" data-testid="tab-reports">Valuation & Reports</TabsTrigger>
-          <TabsTrigger value="transactions">Transactions</TabsTrigger>
-          <TabsTrigger value="alerts" className="relative">
-            Alerts
-            {(summary?.activeAlertsCount ?? 0) > 0 && (
-              <span className="ml-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-[10px] text-white">
-                {summary?.activeAlertsCount}
-              </span>
+      {/* Grouped Navigation + Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-2xs">
+          {/* Primary Section Group Pills */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+            {inventoryGroups.map((group) => {
+              const isGroupActive = activeGroup.id === group.id;
+              return (
+                <Button
+                  key={group.id}
+                  type="button"
+                  size="sm"
+                  variant={isGroupActive ? "default" : "ghost"}
+                  className="justify-start sm:justify-center h-9"
+                  onClick={() => setActiveTab(group.tabs[0])}
+                  data-testid={`inventory-group-${group.id}`}
+                >
+                  <group.icon className="h-4 w-4" />
+                  <span>{group.label}</span>
+                  {group.id === "stock" && (summary?.activeAlertsCount ?? 0) > 0 && (
+                    <Badge
+                      variant={isGroupActive ? "secondary" : "destructive"}
+                      className="ml-1 h-5 px-1.5 text-[10px] tabular-nums no-default-active-elevate"
+                    >
+                      {summary?.activeAlertsCount}
+                    </Badge>
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+
+          {/* Sub-tabs for active group */}
+          <TabsList className="w-fit">
+            {activeGroup.id === "stock" && (
+              <>
+                <TabsTrigger value="items">Stock Items</TabsTrigger>
+                <TabsTrigger value="batches" data-testid="tab-batches">Batches &amp; Expiry</TabsTrigger>
+                <TabsTrigger value="alerts">
+                  Alerts
+                  {(summary?.activeAlertsCount ?? 0) > 0 && (
+                    <span className="ml-1.5 flex h-5 min-w-[1.25rem] px-1 items-center justify-center rounded-full bg-status-danger text-[10px] text-white tabular-nums">
+                      {summary?.activeAlertsCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+              </>
             )}
-          </TabsTrigger>
-        </TabsList>
+            {activeGroup.id === "purchasing" && (
+              <>
+                <TabsTrigger value="purchase-orders" data-testid="tab-purchase-orders">Purchase Orders</TabsTrigger>
+                <TabsTrigger value="suppliers" data-testid="tab-suppliers">Suppliers</TabsTrigger>
+              </>
+            )}
+            {activeGroup.id === "operations" && (
+              <>
+                <TabsTrigger value="stocktake" data-testid="tab-stocktake">Stocktake</TabsTrigger>
+                <TabsTrigger value="waste" data-testid="tab-waste">Waste & Spoilage</TabsTrigger>
+              </>
+            )}
+            {activeGroup.id === "insights" && (
+              <>
+                <TabsTrigger value="reports" data-testid="tab-reports">Valuation & Reports</TabsTrigger>
+                <TabsTrigger value="controls-analytics" data-testid="tab-controls-analytics">Controls &amp; Analytics</TabsTrigger>
+                <TabsTrigger value="transactions">Transactions</TabsTrigger>
+              </>
+            )}
+          </TabsList>
+        </div>
 
         {/* ── Items Tab ─────────────────────────────────────────────────── */}
-        <TabsContent value="items" className="mt-4">
+        <TabsContent value="items" className="mt-0 space-y-4">
+          {items && items.length > 0 && (
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 max-w-md">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type="search"
+                  placeholder="Search by name, SKU, supplier, location..."
+                  value={itemSearch}
+                  onChange={(e) => setItemSearch(e.target.value)}
+                  className="pl-9 h-9 bg-card"
+                  data-testid="input-search-inventory"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "All" },
+                    { key: "low", label: "Low Stock" },
+                    { key: "out", label: "Out of Stock" },
+                    { key: "healthy", label: "In Stock" },
+                  ] as const
+                ).map((f) => (
+                  <Button
+                    key={f.key}
+                    type="button"
+                    size="sm"
+                    variant={stockFilter === f.key ? "default" : "outline"}
+                    className="h-8 text-xs"
+                    onClick={() => setStockFilter(f.key)}
+                    data-testid={`filter-stock-${f.key}`}
+                  >
+                    {f.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {loadingItems ? (
             <div className="space-y-2">
               {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16 w-full" />)}
             </div>
-          ) : items && items.length > 0 ? (
-            <div className="rounded-md border">
+          ) : filteredItems.length > 0 ? (
+            <div className="rounded-xl border bg-card overflow-hidden">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>SKU</TableHead>
-                    <TableHead>Current Stock</TableHead>
+                    <TableHead>Stock Level</TableHead>
                     <TableHead>Min Level</TableHead>
                     <TableHead>Cost/Unit</TableHead>
                     <TableHead>Supplier</TableHead>
@@ -461,28 +634,67 @@ export default function InventoryPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map((item) => {
+                  {filteredItems.map((item) => {
                     const status = getStockStatus(item);
+                    const curr = parseFloat(item.currentStock);
+                    const min = parseFloat(item.minStockLevel);
+                    const isNeedsReorder = curr <= min;
+                    const ratio = min > 0 ? Math.min(100, Math.max(0, (curr / (min * 2)) * 100)) : curr > 0 ? 100 : 0;
+                    const tone = curr <= 0 ? "danger" : curr <= min ? "warning" : "success";
                     return (
                       <TableRow key={item.id} data-testid={`inventory-row-${item.id}`}>
-                        <TableCell className="font-medium">{item.name}</TableCell>
-                        <TableCell className="text-muted-foreground">{item.sku ?? "—"}</TableCell>
                         <TableCell>
-                          {parseFloat(item.currentStock).toFixed(2)} {item.unit}
+                          <div className="font-medium">{item.name}</div>
+                          {item.storageLocation && (
+                            <div className="text-xs text-muted-foreground">{item.storageLocation}</div>
+                          )}
                         </TableCell>
+                        <TableCell className="text-muted-foreground font-mono text-xs">{item.sku ?? "—"}</TableCell>
                         <TableCell>
-                          {parseFloat(item.minStockLevel).toFixed(2)} {item.unit}
+                          <div className="space-y-1 min-w-[110px]">
+                            <span className="font-semibold tabular-nums">
+                              {curr.toFixed(2)} {item.unit}
+                            </span>
+                            <div className="h-1.5 w-24 rounded-full bg-muted overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  tone === "danger"
+                                    ? "bg-status-danger"
+                                    : tone === "warning"
+                                      ? "bg-status-warning"
+                                      : "bg-status-success"
+                                }`}
+                                style={{ width: `${ratio}%` }}
+                              />
+                            </div>
+                          </div>
                         </TableCell>
-                        <TableCell>{formatPrice(item.costPerUnit, user?.currency || DEFAULT_CURRENCY_CODE)}</TableCell>
+                        <TableCell className="tabular-nums">
+                          {min.toFixed(2)} {item.unit}
+                        </TableCell>
+                        <TableCell className="tabular-nums">{formatPrice(item.costPerUnit, user?.currency || DEFAULT_CURRENCY_CODE)}</TableCell>
                         <TableCell>{item.supplier ?? "—"}</TableCell>
                         <TableCell>
-                          <Badge className={status.color}>{status.label}</Badge>
+                          <StatusBadge tone={tone}>{status.label}</StatusBadge>
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
+                          <div className="flex justify-end items-center gap-1">
+                            {isNeedsReorder && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 text-xs"
+                                onClick={() => triggerReorder(item)}
+                                data-testid={`button-reorder-inventory-${item.id}`}
+                              >
+                                <ShoppingCart className="h-3.5 w-3.5" />
+                                Reorder
+                              </Button>
+                            )}
                             <Button
                               size="icon"
                               variant="ghost"
+                              className="h-8 w-8"
                               onClick={() => openEditDialog(item)}
                               data-testid={`button-edit-inventory-${item.id}`}
                             >
@@ -491,7 +703,7 @@ export default function InventoryPage() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="text-destructive hover:text-destructive"
+                              className="h-8 w-8 text-destructive hover:text-destructive"
                               onClick={() => setDeleteConfirmItem(item)}
                               data-testid={`button-delete-inventory-${item.id}`}
                             >
@@ -505,18 +717,32 @@ export default function InventoryPage() {
                 </TableBody>
               </Table>
             </div>
+          ) : items && items.length > 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed p-10 text-center">
+              <Search className="mb-3 h-8 w-8 text-muted-foreground/50" />
+              <p className="font-medium">No inventory items match your filters</p>
+              <p className="text-sm text-muted-foreground mt-1">Clear the search or status filter to view all items.</p>
+            </div>
           ) : (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed p-12 text-center">
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed p-12 text-center">
               <Package className="mb-4 h-12 w-12 text-muted-foreground" />
               <p className="text-lg font-medium">No inventory items yet</p>
               <p className="text-sm text-muted-foreground">Add your first item to start tracking stock</p>
               <Button className="mt-4" onClick={() => setItemDialogOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
+                <Plus className="h-4 w-4" />
                 Add Item
               </Button>
             </div>
           )}
         </TabsContent>
+
+        <BatchesTab restaurantId={restaurantId || ""} accessToken={accessToken} />
+
+        <ProcurementAnalyticsTab
+          restaurantId={restaurantId || ""}
+          accessToken={accessToken}
+          currency={user?.currency || "INR"}
+        />
 
         {/* ── Transactions Tab ───────────────────────────────────────────── */}
         <TabsContent value="transactions" className="mt-4">
@@ -611,20 +837,33 @@ export default function InventoryPage() {
                         </p>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => resolveAlertMutation.mutate(alert.id)}
-                      disabled={resolveAlertMutation.isPending}
-                      data-testid={`button-resolve-alert-${alert.id}`}
-                    >
-                      {resolveAlertMutation.isPending ? (
-                        <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="mr-2 h-3 w-3" />
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item && (
+                        <Button
+                          size="sm"
+                          variant="default"
+                          onClick={() => triggerReorder(item)}
+                          data-testid={`button-reorder-alert-${alert.id}`}
+                        >
+                          <ShoppingCart className="h-3.5 w-3.5" />
+                          Reorder
+                        </Button>
                       )}
-                      Resolve
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => resolveAlertMutation.mutate(alert.id)}
+                        disabled={resolveAlertMutation.isPending}
+                        data-testid={`button-resolve-alert-${alert.id}`}
+                      >
+                        {resolveAlertMutation.isPending ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3 w-3" />
+                        )}
+                        Resolve
+                      </Button>
+                    </div>
                   </div>
                 );
               })}
@@ -643,6 +882,7 @@ export default function InventoryPage() {
           accessToken={accessToken}
           currency={user?.currency || "INR"}
           inventoryItems={items ?? []}
+          reorderRequest={reorderRequest}
         />
         <WasteTab
           restaurantId={restaurantId || ""}

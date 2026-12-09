@@ -51,32 +51,71 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     socketRef.current = socket;
 
+    const invalidateOrderQueries = () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
+    };
+
     socket.on("connect", () => {
       setIsConnected(true);
       socket.emit("join-tenant", user.restaurantId);
       socket.emit("join-kitchen", user.restaurantId);
+      invalidateOrderQueries();
     });
 
     socket.on("disconnect", () => {
       setIsConnected(false);
     });
 
-    socket.on("order:created", (data: OrderNotification) => {
+    const handleNewOrderNotification = (data: OrderNotification) => {
       if (timerRef.current) clearTimeout(timerRef.current);
       setLastOrderNotification(data);
       timerRef.current = setTimeout(() => {
         setLastOrderNotification(null);
         timerRef.current = null;
       }, 3000);
-      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "orders"] });
+      invalidateOrderQueries();
+    };
+
+    socket.on("order:new", handleNewOrderNotification);
+    socket.on("order:created", handleNewOrderNotification);
+
+    socket.on("order:status-changed", invalidateOrderQueries);
+    socket.on("order:item-updated", invalidateOrderQueries);
+    socket.on("order:priority-changed", invalidateOrderQueries);
+
+    socket.on("table:assigned", () => {
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "tables"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
     });
 
-    socket.on("order:status-changed", () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "orders"] });
+    socket.on("table:updated", () => {
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "tables"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
+    });
+
+    socket.on("service-request:created", () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "service-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
+    });
+
+    socket.on("service-request:updated", () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "service-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
+    });
+
+    socket.on("reservation:updated", () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "reservations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
+    });
+
+    socket.on("waitlist:updated", () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waitlist"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", user.restaurantId, "waiter"] });
     });
 
     return () => {

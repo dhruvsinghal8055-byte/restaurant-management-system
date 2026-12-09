@@ -43,6 +43,90 @@
       "when": 1764610000000,
       "tag": "0008_stocktake_reconciliation",
       "breakpoints": false
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1764620000000,
+      "tag": "0009_waiter_assignments_and_service_requests",
+      "breakpoints": false
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1764630000000,
+      "tag": "0010_customers",
+      "breakpoints": false
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1764640000000,
+      "tag": "0011_loyalty_points",
+      "breakpoints": false
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1764650000000,
+      "tag": "0012_customer_engagement_campaigns",
+      "breakpoints": false
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1764660000000,
+      "tag": "0013_supplier_catalog_and_reorder",
+      "breakpoints": false
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1764670000000,
+      "tag": "0014_inventory_batches_and_expiry",
+      "breakpoints": false
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1764680000000,
+      "tag": "0015_prep_recipes_and_production",
+      "breakpoints": false
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1764690000000,
+      "tag": "0016_inventory_controls_and_procurement_analytics",
+      "breakpoints": false
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1764700000000,
+      "tag": "0017_kds_stations_and_priority",
+      "breakpoints": false
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1764710000000,
+      "tag": "0018_table_reservations_and_waitlist",
+      "breakpoints": false
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1764720000000,
+      "tag": "0019_staff_scheduling_and_time_clock",
+      "breakpoints": false
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1764730000000,
+      "tag": "0020_organizations_and_multi_location",
+      "breakpoints": false
     }
   ]
 }

@@ -26,6 +26,7 @@ import {
   parseStockUnits,
   syncInventoryAlertsInTx,
 } from "./deduction";
+import { createBatchOnReceiveInTx } from "./batches";
 
 export const PO_STATUSES = [
   "draft",
@@ -190,6 +191,8 @@ export function generatePoNumber(): string {
 export interface ReceiveLineInput {
   purchaseOrderItemId: string;
   quantity: string | number;
+  batchNumber?: string | null;
+  expiryDate?: string | Date | null;
 }
 
 export async function receivePurchaseOrderInTx(
@@ -277,6 +280,7 @@ export async function receivePurchaseOrderInTx(
 
   const poItemById = new Map<string, any>(poItems.map((i: any) => [i.id, i]));
   const qtyByPoItemId = new Map<string, bigint>();
+  const batchMetaByPoItemId = new Map<string, { batchNumber?: string | null; expiryDate: Date | null }>();
 
   if (receiveAll) {
     for (const item of poItems) {
@@ -285,6 +289,7 @@ export async function receivePurchaseOrderInTx(
       const remaining = orderedMinor - receivedMinor;
       if (remaining > BigInt(0)) {
         qtyByPoItemId.set(item.id, remaining);
+        batchMetaByPoItemId.set(item.id, { batchNumber: null, expiryDate: null });
       }
     }
   } else {
@@ -312,7 +317,18 @@ export async function receivePurchaseOrderInTx(
           `Cannot receive ${fromMinorUnits(qtyMinor, 2)} of '${poItem.itemName}'; only ${fromMinorUnits(remainingMinor, 2)} remaining`
         );
       }
+      let parsedExpiry: Date | null = null;
+      if (line.expiryDate !== undefined && line.expiryDate !== null && line.expiryDate !== "") {
+        parsedExpiry = new Date(line.expiryDate);
+        if (Number.isNaN(parsedExpiry.getTime())) {
+          throw new PurchasingError(400, `Invalid expiryDate for '${poItem.itemName}'`);
+        }
+      }
       qtyByPoItemId.set(poItem.id, qtyMinor);
+      batchMetaByPoItemId.set(poItem.id, {
+        batchNumber: typeof line.batchNumber === "string" ? line.batchNumber.trim() || null : null,
+        expiryDate: parsedExpiry,
+      });
     }
   }
 
@@ -401,7 +417,7 @@ export async function receivePurchaseOrderInTx(
       })
       .where(eq(inventoryItems.id, invItem.id));
 
-    await insertInventoryTransactionCompat(tx, caps, {
+    const createdTx = await insertInventoryTransactionCompat(tx, caps, {
       restaurantId,
       inventoryItemId: invItem.id,
       userId,
@@ -413,6 +429,25 @@ export async function receivePurchaseOrderInTx(
       idempotencyKey: caps.hasInventoryOrderColumns ? `po_receive:${receipt.id}:${poItem.id}` : null,
       notes: `PO ${po.poNumber} received${notes ? `: ${notes}` : ""}`,
     });
+
+    if (caps.hasInventoryBatchTables && createdTx?.id) {
+      const batchMeta = batchMetaByPoItemId.get(poItem.id);
+      const autoLot = `${po.poNumber}-${String(receipt.id).slice(0, 6).toUpperCase()}`;
+      await createBatchOnReceiveInTx(tx, {
+        restaurantId,
+        inventoryItemId: invItem.id,
+        supplierId: po.supplierId,
+        purchaseOrderId: po.id,
+        purchaseOrderReceiptId: receipt.id,
+        inventoryTransactionId: createdTx.id,
+        batchNumber: batchMeta?.batchNumber || autoLot,
+        quantityStr: deltaStr,
+        unitCost: poItem.unitCost,
+        receivedAt: now,
+        expiryDate: batchMeta?.expiryDate ?? null,
+        notes: notes ?? null,
+      });
+    }
 
     await syncInventoryAlertsInTx(
       tx,

@@ -8,7 +8,7 @@ export function getDefaultRoute(user: { isSuperAdmin: boolean; permissions: stri
 
   if (role === "kitchen") return "/pos/kitchen";
   if (role === "cashier") return "/pos/orders";
-  if (role === "server") return "/pos/orders";
+  if (role === "server") return "/pos/waiter";
 
   if (hasAnyPermission(perms, ["staff:read", "settings:read"])) return "/dashboard";
   if (hasAnyPermission(perms, ["orders:read"])) return "/pos/orders";

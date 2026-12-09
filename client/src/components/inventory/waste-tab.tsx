@@ -105,9 +105,26 @@ export function WasteTab({
   // Record dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [itemId, setItemId] = useState<string>("");
+  const [batchId, setBatchId] = useState<string>("auto");
   const [quantity, setQuantity] = useState<string>("");
   const [reason, setReason] = useState<string>("expired");
   const [notes, setNotes] = useState<string>("");
+
+  const { data: itemBatchesData } = useQuery<{
+    batches: Array<{ id: string; batchNumber: string; remainingQuantity: string; expiryDate: string | null; isExpired: boolean }>;
+  }>({
+    queryKey: [`/api/restaurants/${restaurantId}/inventory-batches`, "waste-picker", itemId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/restaurants/${restaurantId}/inventory-batches?inventoryItemId=${encodeURIComponent(itemId)}`,
+        { headers: authHeaders, credentials: "include" }
+      );
+      if (!res.ok) return { batches: [] };
+      return res.json();
+    },
+    enabled: !!accessToken && !!restaurantId && !!itemId && dialogOpen,
+  });
+  const availableBatches = (itemBatchesData?.batches ?? []).filter((b) => Number(b.remainingQuantity) > 0);
 
   const buildFilterQuery = () => {
     const qs = new URLSearchParams();
@@ -163,6 +180,7 @@ export function WasteTab({
           unit: selectedItem?.unit,
           reason,
           notes: notes.trim() || undefined,
+          ...(batchId && batchId !== "auto" ? { batchId } : {}),
         }),
       });
       if (!res.ok) {
@@ -177,7 +195,9 @@ export function WasteTab({
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "inventory", "summary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "inventory-transactions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "inventory-alerts"] });
+      queryClient.invalidateQueries({ queryKey: [`/api/restaurants/${restaurantId}/inventory-batches`] });
       setDialogOpen(false);
+      setBatchId("auto");
       setQuantity("");
       setNotes("");
       toast({ title: "Waste recorded and stock deducted" });
@@ -332,7 +352,7 @@ export function WasteTab({
           <div className="space-y-3 py-2">
             <div>
               <label className="text-sm font-medium">Inventory Item *</label>
-              <Select value={itemId} onValueChange={setItemId}>
+              <Select value={itemId} onValueChange={(v) => { setItemId(v); setBatchId("auto"); }}>
                 <SelectTrigger><SelectValue placeholder="Select item" /></SelectTrigger>
                 <SelectContent>
                   {inventoryItems.map((i) => (
@@ -343,6 +363,22 @@ export function WasteTab({
                 </SelectContent>
               </Select>
             </div>
+            {availableBatches.length > 0 && (
+              <div>
+                <label className="text-sm font-medium">Batch / Lot (optional)</label>
+                <Select value={batchId} onValueChange={setBatchId}>
+                  <SelectTrigger><SelectValue placeholder="Auto (FEFO / Expired first)" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto (FEFO / Expired first)</SelectItem>
+                    {availableBatches.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.batchNumber} ({b.remainingQuantity} rem{b.expiryDate ? ` · exp ${new Date(b.expiryDate).toLocaleDateString()}` : ""}{b.isExpired ? " · EXPIRED" : ""})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-sm font-medium">

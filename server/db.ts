@@ -61,3 +61,36 @@ export async function initializeDatabase(): Promise<void> {
   // This function can be used for any startup initialization
   console.log("[db] Database initialized");
 }
+
+function getPgErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const err = error as { code?: string; cause?: { code?: string } };
+  return err.code ?? err.cause?.code;
+}
+
+/**
+ * Executes a database transaction and retries the entire transaction on
+ * PostgreSQL deadlock (40P01) or serialization failure (40001).
+ * Callers must keep the callback idempotent and defer external side effects
+ * (HTTP responses, WebSocket emissions) until after this function resolves.
+ */
+export async function withTransactionRetry<T>(
+  fn: (tx: Parameters<Parameters<typeof realDb.transaction>[0]>[0]) => Promise<T>,
+  maxAttempts = 4
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    attempt++;
+    try {
+      return await db.transaction(fn);
+    } catch (error) {
+      const code = getPgErrorCode(error);
+      if ((code === "40P01" || code === "40001") && attempt < maxAttempts) {
+        const delayMs = 10 * attempt + Math.floor(Math.random() * 15);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw error;
+    }
+  }
+}

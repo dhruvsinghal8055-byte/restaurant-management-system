@@ -374,20 +374,43 @@ export default function RestaurantDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Link href="/admin">
-          <Button variant="ghost" size="icon" data-testid="button-back">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-        </Link>
-        <div className="flex-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-semibold" data-testid="text-restaurant-name">
-              {restaurant.name}
-            </h1>
-            {getStatusBadge(restaurant.status)}
+      <div className="space-y-4">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <Link href="/admin/restaurants">
+            <Button variant="ghost" size="icon" data-testid="button-back">
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+          </Link>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight truncate" data-testid="text-restaurant-name">
+                {restaurant.name}
+              </h1>
+              {getStatusBadge(restaurant.status)}
+            </div>
+            <p className="text-sm text-muted-foreground">/{restaurant.slug}</p>
           </div>
-          <p className="text-muted-foreground">/{restaurant.slug}</p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-xl border bg-card px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Days Left</p>
+            <p className="text-base font-bold tabular-nums mt-0.5">
+              {restaurant.daysRemaining !== null ? `${restaurant.daysRemaining}d` : "N/A"}
+            </p>
+          </div>
+          <div className="rounded-xl border bg-card px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Currency</p>
+            <p className="text-base font-bold mt-0.5">{restaurant.currency || "INR"}</p>
+          </div>
+          <div className="rounded-xl border bg-card px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Timezone</p>
+            <p className="text-sm font-semibold truncate mt-0.5">{restaurant.timezone}</p>
+          </div>
+          <div className="rounded-xl border bg-card px-3.5 py-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Staff</p>
+            <p className="text-base font-bold tabular-nums mt-0.5">{restaurantData?.staffCount ?? 0}</p>
+          </div>
         </div>
       </div>
 

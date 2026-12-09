@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { inventoryItems, inventoryTransactions, orders, payments, restaurants } from "@shared/schema";
+import { customers, inventoryItems, inventoryTransactions, orders, payments, restaurants } from "@shared/schema";
 import { SUPPORTED_CURRENCIES } from "@shared/currency";
 import type { Request } from "express";
 
@@ -26,6 +26,23 @@ export interface SchemaCapabilities {
   hasPurchasingTables?: boolean;
   hasWasteTables?: boolean;
   hasStocktakeTables?: boolean;
+  hasCustomersTable?: boolean;
+  hasOrderCustomerId?: boolean;
+  hasLoyaltyTables?: boolean;
+  hasCustomerLoyaltyColumns?: boolean;
+  hasOrderLoyaltyColumns?: boolean;
+  hasEngagementTables?: boolean;
+  hasCustomerConsentColumns?: boolean;
+  hasSupplierCatalogTable?: boolean;
+  hasInventoryBatchTables?: boolean;
+  hasPrepRecipeTables?: boolean;
+  hasInventoryControlTables?: boolean;
+  hasMenuItemAuto86Column?: boolean;
+  hasMenuItemKitchenStation?: boolean;
+  hasOrderPriority?: boolean;
+  hasReservationTables?: boolean;
+  hasStaffSchedulingTables?: boolean;
+  hasOrganizationTables?: boolean;
 }
 
 const CAPABILITY_CACHE_TTL_MS = 5000;
@@ -97,7 +114,74 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
       (
         to_regclass('public.stocktake_sessions') IS NOT NULL
         AND to_regclass('public.stocktake_items') IS NOT NULL
-      ) AS has_stocktake_tables
+      ) AS has_stocktake_tables,
+      (to_regclass('public.customers') IS NOT NULL) AS has_customers_table,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'customer_id'
+      ) AS has_order_customer_id,
+      (
+        to_regclass('public.loyalty_settings') IS NOT NULL
+        AND to_regclass('public.loyalty_transactions') IS NOT NULL
+      ) AS has_loyalty_tables,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'customers' AND column_name = 'loyalty_points_balance'
+      ) AS has_customer_loyalty_columns,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'loyalty_points_redeemed'
+      ) AS has_order_loyalty_columns,
+      (
+        to_regclass('public.customer_segments') IS NOT NULL
+        AND to_regclass('public.campaigns') IS NOT NULL
+        AND to_regclass('public.campaign_deliveries') IS NOT NULL
+      ) AS has_engagement_tables,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'customers' AND column_name = 'email_opt_in'
+      ) AS has_customer_consent_columns,
+      (to_regclass('public.supplier_items') IS NOT NULL) AS has_supplier_catalog_table,
+      (
+        to_regclass('public.inventory_batches') IS NOT NULL
+        AND to_regclass('public.inventory_batch_movements') IS NOT NULL
+      ) AS has_inventory_batch_tables,
+      (
+        to_regclass('public.prep_recipes') IS NOT NULL
+        AND to_regclass('public.prep_recipe_ingredients') IS NOT NULL
+        AND to_regclass('public.prep_production_logs') IS NOT NULL
+        AND to_regclass('public.prep_production_ingredients') IS NOT NULL
+      ) AS has_prep_recipe_tables,
+      (
+        to_regclass('public.inventory_control_settings') IS NOT NULL
+        AND to_regclass('public.purchase_order_invoices') IS NOT NULL
+        AND to_regclass('public.purchase_order_dispatches') IS NOT NULL
+      ) AS has_inventory_control_tables,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'menu_items' AND column_name = 'auto_disabled_by_stock'
+      ) AS has_menu_item_auto86_column,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'menu_items' AND column_name = 'kitchen_station'
+      ) AS has_menu_item_kitchen_station,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'priority'
+      ) AS has_order_priority,
+      (
+        to_regclass('public.table_reservations') IS NOT NULL
+        AND to_regclass('public.waitlist_entries') IS NOT NULL
+      ) AS has_reservation_tables,
+      (
+        to_regclass('public.staff_shifts') IS NOT NULL
+        AND to_regclass('public.staff_time_clocks') IS NOT NULL
+      ) AS has_staff_scheduling_tables,
+      (
+        to_regclass('public.organizations') IS NOT NULL
+        AND to_regclass('public.organization_restaurants') IS NOT NULL
+        AND to_regclass('public.organization_members') IS NOT NULL
+      ) AS has_organization_tables
   `);
 
   const row = (result?.rows?.[0] ?? {}) as Record<string, unknown>;
@@ -111,6 +195,23 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
     hasPurchasingTables: toBoolean(row.has_purchasing_tables),
     hasWasteTables: toBoolean(row.has_waste_tables),
     hasStocktakeTables: toBoolean(row.has_stocktake_tables),
+    hasCustomersTable: toBoolean(row.has_customers_table),
+    hasOrderCustomerId: toBoolean(row.has_order_customer_id),
+    hasLoyaltyTables: toBoolean(row.has_loyalty_tables),
+    hasCustomerLoyaltyColumns: toBoolean(row.has_customer_loyalty_columns),
+    hasOrderLoyaltyColumns: toBoolean(row.has_order_loyalty_columns),
+    hasEngagementTables: toBoolean(row.has_engagement_tables),
+    hasCustomerConsentColumns: toBoolean(row.has_customer_consent_columns),
+    hasSupplierCatalogTable: toBoolean(row.has_supplier_catalog_table),
+    hasInventoryBatchTables: toBoolean(row.has_inventory_batch_tables),
+    hasPrepRecipeTables: toBoolean(row.has_prep_recipe_tables),
+    hasInventoryControlTables: toBoolean(row.has_inventory_control_tables),
+    hasMenuItemAuto86Column: toBoolean(row.has_menu_item_auto86_column),
+    hasMenuItemKitchenStation: toBoolean(row.has_menu_item_kitchen_station),
+    hasOrderPriority: toBoolean(row.has_order_priority),
+    hasReservationTables: toBoolean(row.has_reservation_tables),
+    hasStaffSchedulingTables: toBoolean(row.has_staff_scheduling_tables),
+    hasOrganizationTables: toBoolean(row.has_organization_tables),
   };
 
   cachedCapabilities = {
@@ -199,6 +300,50 @@ export function getOrderColumns(caps: SchemaCapabilities) {
   return {
     ...BASE_ORDER_COLUMNS,
     ...(caps.hasOrderCurrency ? { currency: orders.currency } : {}),
+    ...(caps.hasOrderCustomerId ? { customerId: orders.customerId } : {}),
+    ...(caps.hasOrderPriority ? { priority: orders.priority } : {}),
+    ...(caps.hasOrderLoyaltyColumns
+      ? {
+          loyaltyPointsRedeemed: orders.loyaltyPointsRedeemed,
+          loyaltyDiscountAmount: orders.loyaltyDiscountAmount,
+        }
+      : {}),
+  };
+}
+
+export const BASE_CUSTOMER_COLUMNS = {
+  id: customers.id,
+  restaurantId: customers.restaurantId,
+  name: customers.name,
+  phone: customers.phone,
+  normalizedPhone: customers.normalizedPhone,
+  email: customers.email,
+  normalizedEmail: customers.normalizedEmail,
+  birthday: customers.birthday,
+  notes: customers.notes,
+  createdAt: customers.createdAt,
+  updatedAt: customers.updatedAt,
+} as const;
+
+export function getCustomerColumns(caps: SchemaCapabilities) {
+  return {
+    ...BASE_CUSTOMER_COLUMNS,
+    ...(caps.hasCustomerLoyaltyColumns
+      ? {
+          loyaltyPointsBalance: customers.loyaltyPointsBalance,
+          lifetimePointsEarned: customers.lifetimePointsEarned,
+          loyaltyTier: customers.loyaltyTier,
+        }
+      : {}),
+    ...(caps.hasCustomerConsentColumns
+      ? {
+          emailOptIn: customers.emailOptIn,
+          whatsappOptIn: customers.whatsappOptIn,
+          preferredChannel: customers.preferredChannel,
+          consentUpdatedAt: customers.consentUpdatedAt,
+          unsubscribedAt: customers.unsubscribedAt,
+        }
+      : {}),
   };
 }
 

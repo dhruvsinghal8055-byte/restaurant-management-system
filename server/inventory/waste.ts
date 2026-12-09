@@ -7,6 +7,8 @@
  */
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import {
+  inventoryBatches,
+  inventoryBatchMovements,
   inventoryItems,
   inventoryWasteLogs,
   users,
@@ -19,6 +21,7 @@ import {
   parseStockUnits,
   syncInventoryAlertsInTx,
 } from "./deduction";
+import { consumeBatchesFefoInTx, syncExpiryAlertsInTx } from "./batches";
 import {
   computeLineTotalMinor,
   parseNonNegativeCostScale2,
@@ -60,6 +63,7 @@ export async function recordWasteInTx(
     wastedAt?: string | Date | null;
     userId?: string | null;
     idempotencyKey?: string | null;
+    batchId?: string | null;
   }
 ) {
   const {
@@ -72,6 +76,7 @@ export async function recordWasteInTx(
     wastedAt = null,
     userId = null,
     idempotencyKey = null,
+    batchId = null,
   } = params;
 
   if (!inventoryItemId) {
@@ -143,6 +148,32 @@ export async function recordWasteInTx(
     );
   }
 
+  let lockedExplicitBatch: any = null;
+  if (batchId && caps.hasInventoryBatchTables) {
+    const [b] = await tx
+      .select()
+      .from(inventoryBatches)
+      .where(
+        and(
+          eq(inventoryBatches.id, batchId),
+          eq(inventoryBatches.restaurantId, restaurantId),
+          eq(inventoryBatches.inventoryItemId, inventoryItemId)
+        )
+      )
+      .for("update");
+    if (!b) {
+      throw new WasteError(404, "Selected inventory batch not found for this item");
+    }
+    const batchRemMinor = parseStockUnits(b.remainingQuantity);
+    if (batchRemMinor < effectiveWasteQtyMinor) {
+      throw new WasteError(
+        400,
+        `Insufficient stock in batch '${b.batchNumber}': requested ${fromMinorUnits(effectiveWasteQtyMinor, 2)} ${invItem.unit}, available ${fromMinorUnits(batchRemMinor, 2)} ${invItem.unit}`
+      );
+    }
+    lockedExplicitBatch = b;
+  }
+
   const unitCostMinor = parseNonNegativeCostScale2(invItem.costPerUnit ?? "0.00", "costPerUnit");
   const totalCostImpactMinor = computeLineTotalMinor(effectiveWasteQtyMinor, unitCostMinor);
 
@@ -186,6 +217,7 @@ export async function recordWasteInTx(
       restaurantId,
       inventoryItemId: invItem.id,
       inventoryTransactionId: createdTx.id,
+      ...(caps.hasInventoryBatchTables && lockedExplicitBatch ? { batchId: lockedExplicitBatch.id } : {}),
       recordedBy: userId,
       reason,
       quantity: qtyStr,
@@ -197,6 +229,43 @@ export async function recordWasteInTx(
       wastedAt: effectiveWastedAt,
     })
     .returning();
+
+  if (caps.hasInventoryBatchTables) {
+    if (lockedExplicitBatch) {
+      const prevRem = parseStockUnits(lockedExplicitBatch.remainingQuantity);
+      const newRem = prevRem - effectiveWasteQtyMinor;
+      await tx
+        .update(inventoryBatches)
+        .set({ remainingQuantity: fromMinorUnits(newRem, 2), updatedAt: now })
+        .where(eq(inventoryBatches.id, lockedExplicitBatch.id));
+
+      await tx.insert(inventoryBatchMovements).values({
+        restaurantId,
+        batchId: lockedExplicitBatch.id,
+        inventoryItemId: invItem.id,
+        inventoryTransactionId: createdTx.id,
+        wasteLogId: wasteLog.id,
+        movementType: "waste",
+        quantity: `-${qtyStr}`,
+        previousRemaining: fromMinorUnits(prevRem, 2),
+        newRemaining: fromMinorUnits(newRem, 2),
+        notes: txNotes,
+      });
+
+      await syncExpiryAlertsInTx(tx, restaurantId, invItem.id);
+    } else {
+      await consumeBatchesFefoInTx(tx, {
+        restaurantId,
+        inventoryItemId: invItem.id,
+        inventoryTransactionId: createdTx.id,
+        neededMinor2: effectiveWasteQtyMinor,
+        movementType: "waste",
+        wasteLogId: wasteLog.id,
+        includeExpiredFirst: reason === "expired",
+        notes: txNotes,
+      });
+    }
+  }
 
   await syncInventoryAlertsInTx(
     tx,

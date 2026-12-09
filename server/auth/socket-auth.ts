@@ -97,7 +97,16 @@ export function canJoinKitchenRoom(socketData: SocketData, tenantId: string): bo
   if (socketData.type === "staff") {
     if (socketData.isSuperAdmin) return true;
     if (socketData.restaurantId !== tenantId) return false;
-    const kitchenPerms = ["view_orders", "update_order_status", "manage_kitchen"];
+    const kitchenPerms = [
+      "*",
+      "orders:*",
+      "orders:read",
+      "orders:update",
+      "orders:update:status",
+      "view_orders",
+      "update_order_status",
+      "manage_kitchen",
+    ];
     return kitchenPerms.some(p => socketData.permissions.includes(p));
   }
   return false;

@@ -43,6 +43,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { hasPermission } from "@/components/protected-route";
+import {
   Plus,
   QrCode,
   Download,
@@ -51,6 +59,7 @@ import {
   Loader2,
   ExternalLink,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 
 interface Table {
@@ -59,6 +68,15 @@ interface Table {
   capacity: number;
   status: string;
   qrToken: string | null;
+  assignedServerId?: string | null;
+  assignedServerName?: string | null;
+}
+
+interface FloorStaffMember {
+  userId: string;
+  restaurantUserId: string;
+  name: string | null;
+  roleName: string;
 }
 
 const tableSchema = z.object({
@@ -71,6 +89,14 @@ export default function TablesManager() {
   const { toast } = useToast();
   const restaurantId = user?.restaurantId;
   const qrEnabled = !user?.features || user.features["qr_ordering"] !== false;
+  const perms = user?.permissions || [];
+  const roleName = user?.role?.toLowerCase();
+  const canManageAssignments =
+    Boolean(user?.isSuperAdmin) ||
+    roleName === "manager" ||
+    roleName === "admin" ||
+    (hasPermission(perms, "tables:update") &&
+      (hasPermission(perms, "staff:update") || hasPermission(perms, "tables:assign")));
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -89,6 +115,54 @@ export default function TablesManager() {
       return res.json();
     },
     enabled: !!accessToken && !!restaurantId,
+  });
+
+  const { data: floorStaffData } = useQuery<{ staff: FloorStaffMember[] }>({
+    queryKey: ["/api/restaurants", restaurantId, "waiter", "staff"],
+    queryFn: async () => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/waiter/staff`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        credentials: "include",
+      });
+      if (!res.ok) return { staff: [] };
+      return res.json();
+    },
+    enabled: !!accessToken && !!restaurantId && canManageAssignments,
+  });
+
+  const assignServerMutation = useMutation({
+    mutationFn: async ({
+      tableId,
+      assignedServerId,
+    }: {
+      tableId: string;
+      assignedServerId: string | null;
+    }) => {
+      const res = await fetch(`/api/restaurants/${restaurantId}/tables/${tableId}/assign`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        credentials: "include",
+        body: JSON.stringify({ assignedServerId }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || "Failed to update waiter assignment");
+      }
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "tables"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/restaurants", restaurantId, "waiter"] });
+      toast({
+        title: vars.assignedServerId ? "Waiter assigned to table" : "Waiter unassigned from table",
+      });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Assignment Error", description: error.message, variant: "destructive" });
+    },
   });
 
   const form = useForm({
@@ -296,6 +370,44 @@ export default function TablesManager() {
                 <div className="flex items-center justify-between">
                   {getStatusBadge(table.status)}
                 </div>
+                {canManageAssignments ? (
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted-foreground flex items-center gap-1">
+                      <UserCheck className="h-3 w-3" />
+                      Assigned Waiter
+                    </p>
+                    <Select
+                      value={table.assignedServerId || "__unassigned__"}
+                      onValueChange={(val) =>
+                        assignServerMutation.mutate({
+                          tableId: table.id,
+                          assignedServerId: val === "__unassigned__" ? null : val,
+                        })
+                      }
+                      disabled={assignServerMutation.isPending}
+                    >
+                      <SelectTrigger
+                        className="h-8 text-xs"
+                        data-testid={`select-table-server-${table.id}`}
+                      >
+                        <SelectValue placeholder="Unassigned" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__unassigned__">Unassigned</SelectItem>
+                        {(floorStaffData?.staff ?? []).map((staff) => (
+                          <SelectItem key={staff.userId} value={staff.userId}>
+                            {staff.name || staff.userId} ({staff.roleName})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <UserCheck className="h-3 w-3" />
+                    {table.assignedServerName || "Unassigned"}
+                  </p>
+                )}
                 {qrEnabled && (
                   <Button
                     variant="outline"

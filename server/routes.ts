@@ -2,7 +2,36 @@ import express, { type Express } from "express";
 import os from "node:os";
 import { type Server } from "http";
 import { Server as SocketIOServer } from "socket.io";
-import { db, pool, testConnection } from "./db";
+import { db, pool, testConnection, withTransactionRetry } from "./db";
+import {
+  canManageTableAssignments,
+  emitTenantEvent,
+  registerWaiterRoutes,
+  validateRestaurantStaffMember,
+} from "./waiter-routes";
+import { registerKdsRoutes, userHasFullOrderUpdatePermission } from "./kds-routes";
+import { registerOnlineOrderingRoutes } from "./online-ordering-routes";
+import { registerReportingRoutes } from "./reporting-routes";
+import { registerReservationRoutes } from "./reservation-routes";
+import { registerStaffSchedulingRoutes } from "./staff-scheduling-routes";
+import { registerOrganizationRoutes } from "./organization-routes";
+import { inferItemCourse, ITEM_PREP_STATUSES, normalizeKitchenStation, type ItemPrepStatus } from "@shared/kds";
+import { registerCrmRoutes, resolveOrderCustomerLink } from "./crm-routes";
+import { registerLoyaltyRoutes } from "./loyalty-routes";
+import { registerEngagementRoutes } from "./engagement-routes";
+import { registerReorderingRoutes } from "./inventory/reordering-routes";
+import { registerBatchRoutes } from "./inventory/batch-routes";
+import { registerPrepRoutes } from "./inventory/prep-routes";
+import { registerInventoryM4Routes } from "./inventory/m4-routes";
+import { StockGuardError, validateOrderStockInTx } from "./inventory/controls-and-analytics";
+import { syncExpiryAlertsInTx } from "./inventory/batches";
+import {
+  awardPointsForCompletedOrder,
+  LoyaltyError,
+  redeemPointsForOrder,
+  reversePointsForCancellation,
+  reversePointsForRefund,
+} from "./loyalty-service";
 import {
   getSchemaCapabilities,
   getRestaurantColumns,
@@ -2877,12 +2906,14 @@ export async function registerRoutes(
         }
 
         // Delete the restaurant_users record (not the user account itself)
-        await db
-          .delete(restaurantUsers)
-          .where(and(
-            eq(restaurantUsers.id, staffId),
-            eq(restaurantUsers.restaurantId, restaurantId)
-          ));
+        await withTransactionRetry(async (tx) => {
+          await tx
+            .delete(restaurantUsers)
+            .where(and(
+              eq(restaurantUsers.id, staffId),
+              eq(restaurantUsers.restaurantId, restaurantId)
+            ));
+        });
 
         res.json({ message: "Staff member removed successfully" });
       } catch (error) {
@@ -2983,28 +3014,36 @@ export async function registerRoutes(
         if (pin !== undefined) restaurantUserUpdates.pin = pin;
         if (isActive !== undefined) restaurantUserUpdates.isActive = isActive;
 
-        if (Object.keys(restaurantUserUpdates).length > 0) {
-          await db
-            .update(restaurantUsers)
-            .set({ ...restaurantUserUpdates, updatedAt: new Date() })
-            .where(eq(restaurantUsers.id, staffId));
-        }
-
+        const userUpdates: Record<string, any> = {};
         if (hasUserLevelChanges) {
-          const userUpdates: Record<string, any> = {};
           if (firstName !== undefined) userUpdates.firstName = firstName;
           if (lastName !== undefined) userUpdates.lastName = lastName;
           if (email !== undefined) userUpdates.email = email.toLowerCase();
           if (password) {
             userUpdates.password = await bcrypt.hash(password, 10);
           }
+        }
 
-          if (Object.keys(userUpdates).length > 0) {
-            await db
-              .update(users)
-              .set(userUpdates)
-              .where(eq(users.id, existingStaff.userId));
-          }
+        if (Object.keys(userUpdates).length > 0 || Object.keys(restaurantUserUpdates).length > 0) {
+          await withTransactionRetry(async (tx) => {
+            // Canonical lock order: users -> restaurant_users -> service_requests -> dining_tables
+            if (Object.keys(userUpdates).length > 0) {
+              await tx
+                .update(users)
+                .set(userUpdates)
+                .where(eq(users.id, existingStaff.userId));
+            }
+
+            if (Object.keys(restaurantUserUpdates).length > 0) {
+              await tx
+                .update(restaurantUsers)
+                .set({ ...restaurantUserUpdates, updatedAt: new Date() })
+                .where(and(
+                  eq(restaurantUsers.id, staffId),
+                  eq(restaurantUsers.restaurantId, restaurantId)
+                ));
+            }
+          });
         }
 
         res.json({ message: "Staff member updated successfully" });
@@ -3029,13 +3068,15 @@ export async function registerRoutes(
       try {
         const { restaurantId, staffId } = req.params;
 
-        const [deleted] = await db
-          .delete(restaurantUsers)
-          .where(and(
-            eq(restaurantUsers.id, staffId),
-            eq(restaurantUsers.restaurantId, restaurantId)
-          ))
-          .returning();
+        const [deleted] = await withTransactionRetry(async (tx) => {
+          return tx
+            .delete(restaurantUsers)
+            .where(and(
+              eq(restaurantUsers.id, staffId),
+              eq(restaurantUsers.restaurantId, restaurantId)
+            ))
+            .returning();
+        });
 
         if (!deleted) {
           return res.status(404).json({
@@ -3621,13 +3662,14 @@ export async function registerRoutes(
         const {
           categoryId, name, description, price, compareAtPrice, cost,
           imageUrl, sku, barcode, isAvailable, isPopular, isNew,
-          preparationTime, calories, allergens, tags, sortOrder
+          preparationTime, kitchenStation, calories, allergens, tags, sortOrder
         } = req.body;
 
         if (!name || price === undefined) {
           return res.status(400).json({ error: "Name and price are required" });
         }
 
+        const caps = await getSchemaCapabilities();
         const [item] = await db
           .insert(menuItems)
           .values({
@@ -3645,6 +3687,9 @@ export async function registerRoutes(
             isPopular: isPopular ?? false,
             isNew: isNew ?? false,
             preparationTime,
+            ...(caps.hasMenuItemKitchenStation && kitchenStation !== undefined
+              ? { kitchenStation: normalizeKitchenStation(kitchenStation) }
+              : {}),
             calories,
             allergens: allergens ?? [],
             tags: tags ?? [],
@@ -3737,6 +3782,20 @@ export async function registerRoutes(
         if (updates.price !== undefined) updates.price = updates.price.toString();
         if (updates.compareAtPrice !== undefined) updates.compareAtPrice = updates.compareAtPrice.toString();
         if (updates.cost !== undefined) updates.cost = updates.cost.toString();
+        if (updates.kitchenStation !== undefined) {
+          const caps = await getSchemaCapabilities();
+          if (caps.hasMenuItemKitchenStation) {
+            updates.kitchenStation = normalizeKitchenStation(updates.kitchenStation);
+          } else {
+            delete updates.kitchenStation;
+          }
+        }
+        if (updates.isAvailable !== undefined) {
+          const caps = await getSchemaCapabilities();
+          if (caps.hasMenuItemAuto86Column) {
+            updates.autoDisabledByStock = false;
+          }
+        }
 
         const [existing] = await db
           .select()
@@ -4199,8 +4258,14 @@ export async function registerRoutes(
         const { restaurantId } = req.params;
 
         const tableList = await db
-          .select()
+          .select({
+            table: diningTables,
+            serverFirstName: users.firstName,
+            serverLastName: users.lastName,
+            serverEmail: users.email,
+          })
           .from(diningTables)
+          .leftJoin(users, eq(diningTables.assignedServerId, users.id))
           .where(eq(diningTables.restaurantId, restaurantId))
           .orderBy(diningTables.number);
 
@@ -4215,11 +4280,15 @@ export async function registerRoutes(
           activeTokens.map((token) => [token.tableId, token.token])
         );
 
-        // Add qrToken to each table
-        const tablesWithQr = tableList.map((table) => ({
-          ...table,
-          qrToken: tokensByTable.get(table.id) || null,
-        }));
+        // Add qrToken and assignedServerName to each table
+        const tablesWithQr = tableList.map(({ table, serverFirstName, serverLastName, serverEmail }) => {
+          const fullName = [serverFirstName, serverLastName].filter(Boolean).join(" ").trim();
+          return {
+            ...table,
+            assignedServerName: fullName || serverEmail || null,
+            qrToken: tokensByTable.get(table.id) || null,
+          };
+        });
 
         res.json(tablesWithQr);
       } catch (error) {
@@ -4281,41 +4350,86 @@ export async function registerRoutes(
         const { restaurantId, tableId } = req.params;
         const updates = req.body;
 
-        const [existing] = await db
-          .select()
-          .from(diningTables)
-          .where(and(eq(diningTables.id, tableId), eq(diningTables.restaurantId, restaurantId)));
-
-        if (!existing) {
-          return res.status(404).json({ error: "Table not found" });
+        if ("assignedServerId" in updates && !canManageTableAssignments(req.user)) {
+          return res.status(403).json({
+            error: "Forbidden",
+            message: "Manager or admin permissions required to assign tables",
+          });
         }
 
-        // Prevent marking table available if active orders exist
-        if (updates.status === 'available' && !req.body.force) {
-          const activeOrders = await db
-            .select({ id: orders.id, orderNumber: orders.orderNumber })
-            .from(orders)
-            .where(and(
-              eq(orders.tableId, tableId),
-              eq(orders.restaurantId, restaurantId),
-              notInArray(orders.status, ['completed', 'cancelled'])
-            ));
-          if (activeOrders.length > 0) {
-            return res.status(400).json({
-              error: `Cannot release table: active orders still exist for this table`,
-              activeOrdersCount: activeOrders.length,
-              activeOrderNumbers: activeOrders.map(o => o.orderNumber),
+        const txResult = await withTransactionRetry(async (tx) => {
+          // Canonical lock order when assigning a server: users -> restaurant_users -> roles -> dining_tables
+          if (updates.assignedServerId) {
+            const check = await validateRestaurantStaffMember(
+              tx,
+              restaurantId,
+              updates.assignedServerId,
+              { requireFloorRole: true }
+            );
+            if (!check.valid) {
+              return { status: 400 as const, body: { error: check.error } };
+            }
+          }
+
+          const [existing] = await tx
+            .select()
+            .from(diningTables)
+            .where(and(eq(diningTables.id, tableId), eq(diningTables.restaurantId, restaurantId)));
+
+          if (!existing) {
+            return { status: 404 as const, body: { error: "Table not found" } };
+          }
+
+          // Prevent marking table available if active orders exist
+          if (updates.status === 'available' && !req.body.force) {
+            const activeOrders = await tx
+              .select({ id: orders.id, orderNumber: orders.orderNumber })
+              .from(orders)
+              .where(and(
+                eq(orders.tableId, tableId),
+                eq(orders.restaurantId, restaurantId),
+                notInArray(orders.status, ['completed', 'cancelled'])
+              ));
+            if (activeOrders.length > 0) {
+              return {
+                status: 400 as const,
+                body: {
+                  error: `Cannot release table: active orders still exist for this table`,
+                  activeOrdersCount: activeOrders.length,
+                  activeOrderNumbers: activeOrders.map(o => o.orderNumber),
+                },
+              };
+            }
+          }
+
+          const [updated] = await tx
+            .update(diningTables)
+            .set({ ...updates, updatedAt: new Date() })
+            .where(and(eq(diningTables.id, tableId), eq(diningTables.restaurantId, restaurantId)))
+            .returning();
+
+          return {
+            status: 200 as const,
+            assignmentChanged: existing.assignedServerId !== updated.assignedServerId,
+            previousServerId: existing.assignedServerId ?? null,
+            body: updated,
+          };
+        });
+
+        if (txResult.status === 200) {
+          emitTenantEvent(app, restaurantId, "table:updated", txResult.body);
+          if (txResult.assignmentChanged) {
+            emitTenantEvent(app, restaurantId, "table:assigned", {
+              tableId,
+              restaurantId,
+              assignedServerId: txResult.body.assignedServerId,
+              previousServerId: txResult.previousServerId,
+              table: txResult.body,
             });
           }
         }
 
-        const [updated] = await db
-          .update(diningTables)
-          .set({ ...updates, updatedAt: new Date() })
-          .where(eq(diningTables.id, tableId))
-          .returning();
-
-        res.json(updated);
+        res.status(txResult.status).json(txResult.body);
       } catch (error: any) {
         if (error.code === "23505") {
           return res.status(409).json({ error: "Table number already exists" });
@@ -5821,7 +5935,7 @@ const qrThemeColors = rawColors
 
         // Calculate totals using exact integer minor units (paise/cents)
         let subtotalMinor = BigInt(0);
-        const processedItems = [];
+        const processedItems: any[] = [];
 
         for (const item of orderData.items) {
           const qty = item.quantity && Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
@@ -5900,9 +6014,31 @@ const qrThemeColors = rawColors
         // Security requirement: Never allow client-submitted card payment to establish 'completed' status without gateway confirmation
         const initialStatus = "pending";
 
+        let linkedCustomerId: string | null = null;
+        let linkedCustomerName: string | null = orderData.customerName;
+        let linkedCustomerPhone: string | null = orderData.customerPhone ?? null;
+        let linkedCustomerEmail: string | null = orderData.customerEmail || null;
+
+        if (caps.hasOrderCustomerId && caps.hasCustomersTable) {
+          const link = await resolveOrderCustomerLink(db, restaurantId, {
+            customerId: (req.body as any)?.customerId ?? null,
+            customerName: orderData.customerName,
+            customerPhone: orderData.customerPhone,
+            customerEmail: orderData.customerEmail || null,
+          });
+          if (!link.ok) {
+            return res.status(link.status).json({ error: link.error });
+          }
+          linkedCustomerId = link.customerId;
+          linkedCustomerName = link.customerName;
+          linkedCustomerPhone = link.customerPhone;
+          linkedCustomerEmail = link.customerEmail;
+        }
+
         const orderInsertValues: Record<string, any> = {
           restaurantId,
           ...(caps.hasOrderCurrency ? { currency: restCurrency } : {}),
+          ...(caps.hasOrderCustomerId ? { customerId: linkedCustomerId } : {}),
           tableId: finalTableId,
           qrTokenId: qrToken.id,
           orderNumber,
@@ -5915,12 +6051,22 @@ const qrThemeColors = rawColors
           total: fromMinorUnits(totalMinor, decimals),
           paidAmount: "0.00",
 
-          customerName: orderData.customerName,
-          customerPhone: orderData.customerPhone,
-          customerEmail: orderData.customerEmail || null,
+          customerName: linkedCustomerName,
+          customerPhone: linkedCustomerPhone,
+          customerEmail: linkedCustomerEmail,
           guestCount: orderData.guestCount,
           notes: orderData.notes ? `${orderData.notes}${finalTableLabel && !finalTableId ? ` | Table: ${finalTableLabel}` : ''}` : (finalTableLabel && !finalTableId ? `Table: ${finalTableLabel}` : null),
         };
+
+        const qrStockCheck = await withTransactionRetry((tx) =>
+          validateOrderStockInTx(tx, { restaurantId, items: processedItems as any[] })
+        );
+        if (!qrStockCheck.allowed) {
+          return res.status(409).json({
+            error: "Some ordered items are currently out of stock",
+            blockedItems: qrStockCheck.blockedItems,
+          });
+        }
 
         const [order] = await db
           .insert(orders)
@@ -6012,6 +6158,7 @@ const qrThemeColors = rawColors
           total: order.total,
           itemCount: processedItems.length,
           trackingToken,
+          ...(qrStockCheck.warnings.length > 0 ? { stockWarnings: qrStockCheck.warnings } : {}),
           message: "Order placed successfully!",
         });
       } catch (error) {
@@ -6039,6 +6186,8 @@ const qrThemeColors = rawColors
             orderNumber: orders.orderNumber,
             displayNumber: orders.displayNumber,
             status: orders.status,
+            orderType: orders.orderType,
+            notes: orders.notes,
             total: orders.total,
             paidAmount: orders.paidAmount,
             tableId: orders.tableId,
@@ -6060,8 +6209,8 @@ const qrThemeColors = rawColors
           .from(restaurants)
           .where(eq(restaurants.id, order.restaurantId));
 
-        // Only allow checking QR-sourced orders via this public endpoint
-        if (order.source !== "qr") {
+        // Only allow checking QR or Online-sourced orders via this public endpoint
+        if (!["qr", "online"].includes(order.source || "")) {
           return res.status(403).json({ error: "Access denied" });
         }
 
@@ -6105,6 +6254,7 @@ const qrThemeColors = rawColors
           .select({
             method: payments.method,
             status: payments.status,
+            metadata: payments.metadata,
           })
           .from(payments)
           .where(eq(payments.orderId, orderId))
@@ -6123,6 +6273,10 @@ const qrThemeColors = rawColors
             orderNumber: order.orderNumber,
             displayNumber: order.displayNumber,
             status: order.status,
+            orderType: order.orderType,
+            source: order.source,
+            notes: order.notes,
+            deliveryFee: (latestPayment?.metadata as any)?.deliveryFee || null,
             table: tableLabel,
             total: order.total,
             paidAmount: order.paidAmount || "0.00",
@@ -6293,6 +6447,7 @@ const qrThemeColors = rawColors
     async (req, res) => {
       try {
         const { restaurantId } = req.params;
+        const caps = await getSchemaCapabilities();
 
         const liveOrders = await db
           .select({
@@ -6300,6 +6455,7 @@ const qrThemeColors = rawColors
             orderNumber: orders.orderNumber,
             displayNumber: orders.displayNumber,
             status: orders.status,
+            ...(caps.hasOrderPriority ? { priority: orders.priority } : {}),
             orderType: orders.orderType,
             source: orders.source,
             tableId: orders.tableId,
@@ -6329,6 +6485,7 @@ const qrThemeColors = rawColors
             const items = await db
               .select({
                 id: orderItems.id,
+                menuItemId: orderItems.menuItemId,
                 name: orderItems.name,
                 quantity: orderItems.quantity,
                 unitPrice: orderItems.unitPrice,
@@ -6337,10 +6494,30 @@ const qrThemeColors = rawColors
                 modifiers: orderItems.modifiers,
                 notes: orderItems.notes,
                 status: orderItems.status,
+                sentToKitchenAt: orderItems.sentToKitchenAt,
+                preparedAt: orderItems.preparedAt,
+                preparationTime: menuItems.preparationTime,
+                tags: menuItems.tags,
+                categoryName: categories.name,
+                ...(caps.hasMenuItemKitchenStation ? { kitchenStation: menuItems.kitchenStation } : {}),
               })
               .from(orderItems)
+              .leftJoin(menuItems, eq(orderItems.menuItemId, menuItems.id))
+              .leftJoin(categories, eq(menuItems.categoryId, categories.id))
               .where(eq(orderItems.orderId, order.id));
-            return { ...order, items };
+            return {
+              ...order,
+              priority: (order as any).priority || "normal",
+              items: items.map((item) => ({
+                ...item,
+                kitchenStation: normalizeKitchenStation((item as any).kitchenStation),
+                course: inferItemCourse({
+                  categoryName: item.categoryName,
+                  tags: item.tags,
+                  notes: item.notes,
+                }),
+              })),
+            };
           })
         );
 
@@ -6561,12 +6738,14 @@ const qrThemeColors = rawColors
         const {
           tableId,
           orderType = "dine_in",
+          customerId,
           customerName,
           customerPhone,
           customerEmail,
           guestCount = 1,
           notes,
           items = [],
+          redeemPoints,
         } = req.body;
 
         // Validate table if provided
@@ -6668,41 +6847,116 @@ const qrThemeColors = rawColors
         const totalMinor = subtotalMinor + taxAmountMinor;
 
         // Create order
-        const posOrderValues: Record<string, any> = {
-          restaurantId,
-          ...(caps.hasOrderCurrency ? { currency: restCurrency } : {}),
-          tableId: tableId || null,
-          serverId: userId,
-          orderNumber,
-          displayNumber,
-          status: "pending",
-          orderType,
-          source: "pos",
-          subtotal: fromMinorUnits(subtotalMinor, decimals),
-          taxAmount: fromMinorUnits(taxAmountMinor, decimals),
-          total: fromMinorUnits(totalMinor, decimals),
+        let linkedCustomerId: string | null = null;
+        let linkedCustomerName: string | null = customerName ?? null;
+        let linkedCustomerPhone: string | null = customerPhone ?? null;
+        let linkedCustomerEmail: string | null = customerEmail ?? null;
 
-          customerName,
-          customerPhone,
-          customerEmail,
-          guestCount,
-          notes,
-        };
-        const [newOrder] = await db
-          .insert(orders)
-          .values(posOrderValues as any)
-          .returning(getOrderColumns(caps));
-
-        // Create order items
-        if (orderItemsData.length > 0) {
-          await db.insert(orderItems).values(
-            orderItemsData.map(item => ({
-              ...item,
-              orderId: newOrder.id,
-              customerName,
-            }))
-          );
+        if (caps.hasOrderCustomerId && caps.hasCustomersTable) {
+          const link = await resolveOrderCustomerLink(db, restaurantId, {
+            customerId: customerId ?? null,
+            customerName,
+            customerPhone,
+            customerEmail,
+          });
+          if (!link.ok) {
+            return res.status(link.status).json({ error: link.error });
+          }
+          linkedCustomerId = link.customerId;
+          linkedCustomerName = link.customerName;
+          linkedCustomerPhone = link.customerPhone;
+          linkedCustomerEmail = link.customerEmail;
         }
+
+        const parsedRedeemPoints =
+          redeemPoints !== undefined && redeemPoints !== null && Number(redeemPoints) > 0
+            ? Number(redeemPoints)
+            : 0;
+
+        if (parsedRedeemPoints > 0 && !linkedCustomerId) {
+          return res.status(400).json({ error: "A customer must be linked to redeem loyalty points" });
+        }
+
+        let posStockWarnings: any[] = [];
+        const newOrder = await withTransactionRetry(async (tx) => {
+          const stockCheck = await validateOrderStockInTx(tx, { restaurantId, items });
+          if (!stockCheck.allowed) {
+            throw new StockGuardError(
+              409,
+              "Order blocked: insufficient inventory stock",
+              stockCheck.blockedItems
+            );
+          }
+          posStockWarnings = stockCheck.warnings;
+
+          const posOrderValues: Record<string, any> = {
+            restaurantId,
+            ...(caps.hasOrderCurrency ? { currency: restCurrency } : {}),
+            ...(caps.hasOrderCustomerId ? { customerId: linkedCustomerId } : {}),
+            tableId: tableId || null,
+            serverId: userId,
+            orderNumber,
+            displayNumber,
+            status: "pending",
+            orderType,
+            source: "pos",
+            subtotal: fromMinorUnits(subtotalMinor, decimals),
+            taxAmount: fromMinorUnits(taxAmountMinor, decimals),
+            total: fromMinorUnits(totalMinor, decimals),
+
+            customerName: linkedCustomerName,
+            customerPhone: linkedCustomerPhone,
+            customerEmail: linkedCustomerEmail,
+            guestCount,
+            notes,
+          };
+
+          const [createdOrder] = await tx
+            .insert(orders)
+            .values(posOrderValues as any)
+            .returning(getOrderColumns(caps));
+
+          let finalOrder = createdOrder;
+          if (parsedRedeemPoints > 0 && linkedCustomerId) {
+            const redemption = await redeemPointsForOrder(tx, {
+              restaurantId,
+              customerId: linkedCustomerId,
+              orderId: createdOrder.id,
+              requestedPoints: parsedRedeemPoints,
+              orderTotalMinor: totalMinor,
+              decimals,
+              userId,
+            });
+
+            if (caps.hasOrderLoyaltyColumns) {
+              const [discountedOrder] = await tx
+                .update(orders)
+                .set({
+                  discountAmount: fromMinorUnits(redemption.discountMinor, decimals),
+                  loyaltyDiscountAmount: fromMinorUnits(redemption.discountMinor, decimals),
+                  loyaltyPointsRedeemed: redemption.pointsRedeemed,
+                  total: fromMinorUnits(redemption.finalTotalMinor, decimals),
+                  updatedAt: new Date(),
+                })
+                .where(eq(orders.id, createdOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = discountedOrder;
+            }
+          }
+
+          // Create order items
+          if (orderItemsData.length > 0) {
+            await tx.insert(orderItems).values(
+              orderItemsData.map(item => ({
+                ...item,
+                orderId: finalOrder.id,
+                customerName,
+              }))
+            );
+          }
+
+          return finalOrder;
+        });
 
         // Record status history
         await recordOrderStatusChange(newOrder.id, userId, null, "pending", "Order created via POS");
@@ -6732,8 +6986,18 @@ const qrThemeColors = rawColors
         res.status(201).json({
           message: "Order created",
           order: newOrder,
+          ...(posStockWarnings.length > 0 ? { stockWarnings: posStockWarnings } : {}),
         });
       } catch (error) {
+        if (error instanceof StockGuardError) {
+          return res.status(error.statusCode).json({
+            error: error.message,
+            blockedItems: error.blockedItems,
+          });
+        }
+        if (error instanceof LoyaltyError) {
+          return res.status(error.status).json({ error: error.message });
+        }
         console.error("Create POS order error:", error);
         res.status(500).json({ error: "Failed to create order" });
       }
@@ -6950,11 +7214,24 @@ const qrThemeColors = rawColors
     authenticate,
     requireRestaurantAccess, requireActiveRestaurant,
     requireFeature("pos"),
-    requirePermission("orders:update"),
+    requirePermission("orders:update", "orders:update:status"),
     async (req, res) => {
       try {
         const { restaurantId, orderId, itemId } = req.params;
         const { quantity, notes, status } = req.body;
+
+        if ((quantity !== undefined || notes !== undefined) && !userHasFullOrderUpdatePermission(req.user)) {
+          return res.status(403).json({
+            error: "Forbidden",
+            message: "Required permission: orders:update",
+          });
+        }
+
+        if (status !== undefined && !ITEM_PREP_STATUSES.includes(status as ItemPrepStatus)) {
+          return res.status(400).json({
+            error: `Invalid item status. Must be one of: ${ITEM_PREP_STATUSES.join(", ")}`,
+          });
+        }
 
         const caps = await getSchemaCapabilities();
         const [restaurant] = await db
@@ -7064,6 +7341,20 @@ const qrThemeColors = rawColors
 
         if ("errorStatus" in txResult && txResult.errorStatus) {
           return res.status(txResult.errorStatus).json(txResult.errorBody);
+        }
+
+        const io = app.get("io") as SocketIOServer | undefined;
+        if (io && txResult.updatedItem) {
+          const itemPayload = {
+            orderId,
+            restaurantId,
+            itemId,
+            status: txResult.updatedItem.status,
+            item: txResult.updatedItem,
+          };
+          io.to(getTenantRoom(restaurantId)).emit("order:item-updated", itemPayload);
+          io.to(getKitchenRoom(restaurantId)).emit("order:item-updated", itemPayload);
+          io.to(getOrderRoom(orderId)).emit("order:item-updated", itemPayload);
         }
 
         res.json({ message: "Item updated", item: txResult.updatedItem });
@@ -7188,7 +7479,7 @@ const qrThemeColors = rawColors
     authenticate,
     requireRestaurantAccess, requireActiveRestaurant,
     requireFeature("pos"),
-    requirePermission("orders:update"),
+    requirePermission("orders:update", "orders:update:status"),
     async (req, res) => {
       try {
         const { restaurantId, orderId } = req.params;
@@ -7286,6 +7577,24 @@ const qrThemeColors = rawColors
               orderId,
               userId,
               orderNumber: updatedOrder.orderNumber,
+            });
+            await reversePointsForCancellation(tx, {
+              restaurantId,
+              orderId,
+              customerId: (updatedOrder as any).customerId,
+              userId,
+            });
+          }
+
+          if (status === 'completed') {
+            await awardPointsForCompletedOrder(tx, {
+              restaurantId,
+              orderId,
+              customerId: (updatedOrder as any).customerId,
+              orderTotal: updatedOrder.total,
+              paidAmount: updatedOrder.paidAmount,
+              decimals,
+              userId,
             });
           }
 
@@ -8504,6 +8813,22 @@ const qrThemeColors = rawColors
               throw insertErr;
             }
           }
+
+          const orderTotalMinorForLoyalty = toMinorUnits(order.total || "0.00", {
+            maxDecimals: decimals,
+            allowNegative: false,
+          });
+          await reversePointsForRefund(tx, {
+            restaurantId,
+            orderId,
+            customerId: (order as any).customerId,
+            refundId: newRefund?.id ?? null,
+            refundKey: idempotencyKey || newRefund?.id || `${payment.id}:${refundHistory.length}`,
+            refundAmountMinor,
+            orderTotalMinor: orderTotalMinorForLoyalty,
+            decimals,
+            userId: req.user?.userId,
+          });
 
           // Fulfillment status (order.status) and dining table (order.tableId) are NOT altered!
           const refundFormatted = formatCurrency(fromMinorUnits(refundAmountMinor, decimals), { currency: refundCurrency });
@@ -11066,6 +11391,12 @@ const qrThemeColors = rawColors
         const { restaurantId } = req.params;
         const allowed = await checkInventoryFeature(restaurantId);
         if (!allowed) return res.status(403).json({ error: "Inventory management is not enabled for this restaurant" });
+
+        const caps = await getSchemaCapabilities();
+        if (caps.hasInventoryBatchTables) {
+          await db.transaction((tx) => syncExpiryAlertsInTx(tx, restaurantId));
+        }
+
         const unresolvedOnly = req.query.unresolved === "true";
         const conditions = [eq(inventoryAlerts.restaurantId, restaurantId)];
         if (unresolvedOnly) conditions.push(eq(inventoryAlerts.isResolved, false));
@@ -11793,7 +12124,7 @@ const qrThemeColors = rawColors
 
         const rawKey = req.get("Idempotency-Key") ?? req.body?.idempotencyKey ?? null;
         const idempotencyKey = typeof rawKey === "string" && rawKey.trim() ? rawKey.trim() : null;
-        const { inventoryItemId, quantity, unit, reason, notes, wastedAt } = req.body || {};
+        const { inventoryItemId, quantity, unit, reason, notes, wastedAt, batchId } = req.body || {};
 
         const result = await db.transaction(async (tx) =>
           recordWasteInTx(tx, {
@@ -11806,6 +12137,7 @@ const qrThemeColors = rawColors
             wastedAt: wastedAt ?? null,
             userId: req.user?.userId ?? null,
             idempotencyKey,
+            batchId: typeof batchId === "string" && batchId.trim() ? batchId.trim() : null,
           })
         );
 
@@ -12494,6 +12826,26 @@ const qrThemeColors = rawColors
       }
     }
   );
+
+  registerWaiterRoutes(app);
+  registerKdsRoutes(app);
+  registerReportingRoutes(app);
+  registerReservationRoutes(app, { publicRateLimiter });
+  registerStaffSchedulingRoutes(app);
+  registerOrganizationRoutes(app);
+  registerOnlineOrderingRoutes(app, {
+    publicRateLimiter,
+    resolvePaymentMethods,
+    generateOrderNumber,
+    generateDisplayNumber,
+  });
+  registerCrmRoutes(app);
+  registerLoyaltyRoutes(app);
+  registerEngagementRoutes(app);
+  registerReorderingRoutes(app);
+  registerBatchRoutes(app);
+  registerPrepRoutes(app);
+  registerInventoryM4Routes(app);
 
   log("API routes registered", "express");
   return httpServer;

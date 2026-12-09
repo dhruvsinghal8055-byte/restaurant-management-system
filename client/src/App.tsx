@@ -24,13 +24,23 @@ import DashboardHome from "@/pages/dashboard/index";
 import MenuManager from "@/pages/dashboard/menu";
 import TablesManager from "@/pages/dashboard/tables";
 import StaffManager from "@/pages/dashboard/staff";
+import CustomersManager from "@/pages/dashboard/customers";
 import SettingsPage from "@/pages/dashboard/settings";
 import POSHome from "@/pages/pos/index";
+import WaiterDashboard from "@/pages/pos/waiter";
 import KitchenDisplay from "@/pages/pos/kitchen";
 import OrdersPage from "@/pages/pos/orders";
 import PaymentsPage from "@/pages/pos/payments";
 import QROrderingPage from "@/pages/qr/[token]";
 import OrderStatusPage from "@/pages/qr/status/[orderId]";
+import OnlineStorefront from "@/pages/store/online-storefront";
+import ReservationsPage from "@/pages/dashboard/reservations";
+import SchedulingPage from "@/pages/dashboard/scheduling";
+import OrganizationDashboard from "@/pages/dashboard/organization";
+import {
+  GuestReservationBooking,
+  GuestReservationStatus,
+} from "@/pages/reserve/guest-reservations";
 import InventoryPage from "@/pages/dashboard/inventory";
 import RecipeCostingPage from "@/pages/dashboard/recipe-costing";
 import ReportsPage from "@/pages/dashboard/reports";
@@ -55,7 +65,16 @@ function AppRouter() {
       <Route path="/login" component={LoginPage} />
       <Route path="/unauthorized" component={UnauthorizedPage} />
 
-      {/* Public QR Ordering Routes */}
+      {/* Public QR & Online Ordering Routes */}
+      <Route path="/reserve/status/:reservationId">
+        {(params) => <GuestReservationStatus reservationId={params.reservationId} />}
+      </Route>
+      <Route path="/reserve/:tenantSlug">
+        {(params) => <GuestReservationBooking tenantSlug={params.tenantSlug} />}
+      </Route>
+      <Route path="/store/:tenantSlug">
+        {(params) => <OnlineStorefront tenantSlug={params.tenantSlug} />}
+      </Route>
       <Route path="/order/:token">
         {(params) => <QROrderingPage token={params.token} />}
       </Route>
@@ -122,6 +141,13 @@ function AppRouter() {
           </DashboardLayout>
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/customers">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["customers:read"]}>
+          <DashboardLayout>
+            <CustomersManager />
+          </DashboardLayout>
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/settings">
         <ProtectedRoute requireRestaurantAccess requiredPermissions={["settings:read"]}>
           <DashboardLayout>
@@ -165,8 +191,57 @@ function AppRouter() {
           </DashboardLayout>
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/reservations">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["tables:read"]}>
+          <DashboardLayout>
+            <ReservationsPage />
+          </DashboardLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/scheduling">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["staff:read"]}>
+          <DashboardLayout>
+            <SchedulingPage />
+          </DashboardLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/organization">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["reports:read"]}>
+          <DashboardLayout>
+            <OrganizationDashboard />
+          </DashboardLayout>
+        </ProtectedRoute>
+      </Route>
 
       {/* POS Routes - permission-gated */}
+      <Route path="/pos/time-clock">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["orders:read"]}>
+          <POSLayout>
+            <SchedulingPage />
+          </POSLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/pos/reservations">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["orders:read"]}>
+          <POSLayout>
+            <ReservationsPage />
+          </POSLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/pos/waiter">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["orders:read"]} allowedRoles={["admin", "manager", "server"]}>
+          <POSLayout>
+            <WaiterDashboard />
+          </POSLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/pos/tables">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["orders:read"]}>
+          <POSLayout>
+            <POSHome />
+          </POSLayout>
+        </ProtectedRoute>
+      </Route>
       <Route path="/pos/kitchen">
         <ProtectedRoute requireRestaurantAccess requiredPermissions={["orders:read"]} allowedRoles={["admin", "manager", "kitchen"]}>
           <POSLayout>

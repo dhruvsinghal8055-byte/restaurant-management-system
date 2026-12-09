@@ -6,6 +6,7 @@ import {
   integer, 
   boolean, 
   timestamp, 
+  date,
   decimal, 
   jsonb,
   index,
@@ -212,9 +213,11 @@ export const menuItems = pgTable("menu_items", {
   sku: text("sku"),
   barcode: text("barcode"),
   isAvailable: boolean("is_available").default(true),
+  autoDisabledByStock: boolean("auto_disabled_by_stock").notNull().default(false),
   isPopular: boolean("is_popular").default(false),
   isNew: boolean("is_new").default(false),
   preparationTime: integer("preparation_time"), // Minutes
+  kitchenStation: text("kitchen_station").notNull().default("main"),
   calories: integer("calories"),
   allergens: text("allergens").array(),
   tags: text("tags").array(), // vegetarian, vegan, gluten-free, spicy
@@ -313,6 +316,7 @@ export const inventoryTransactions = pgTable("inventory_transactions", {
   previousStock: decimal("previous_stock", { precision: 10, scale: 2 }),
   newStock: decimal("new_stock", { precision: 10, scale: 2 }),
   costPerUnit: decimal("cost_per_unit", { precision: 10, scale: 2 }),
+  batchId: varchar("batch_id"),
   idempotencyKey: text("idempotency_key"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -390,6 +394,27 @@ export const suppliers = pgTable("suppliers", {
 }, (table) => [
   index("suppliers_restaurant_id_idx").on(table.restaurantId),
   index("suppliers_is_active_idx").on(table.restaurantId, table.isActive),
+]);
+
+export const supplierItems = pgTable("supplier_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  supplierId: varchar("supplier_id").notNull().references(() => suppliers.id, { onDelete: "cascade" }),
+  inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  vendorSku: text("vendor_sku"),
+  unitPrice: decimal("unit_price", { precision: 10, scale: 2 }).notNull(),
+  minOrderQty: decimal("min_order_qty", { precision: 10, scale: 2 }).notNull().default("1.00"),
+  leadTimeDays: integer("lead_time_days").notNull().default(1),
+  isPreferred: boolean("is_preferred").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("supplier_items_restaurant_id_idx").on(table.restaurantId),
+  index("supplier_items_inventory_item_idx").on(table.restaurantId, table.inventoryItemId),
+  index("supplier_items_supplier_idx").on(table.restaurantId, table.supplierId),
+  uniqueIndex("supplier_items_unique_pair").on(table.restaurantId, table.supplierId, table.inventoryItemId),
 ]);
 
 export const purchaseOrders = pgTable("purchase_orders", {
@@ -481,8 +506,16 @@ export const insertPurchaseOrderItemSchema = createInsertSchema(purchaseOrderIte
   updatedAt: true,
 });
 
+export const insertSupplierItemSchema = createInsertSchema(supplierItems).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
 export type Supplier = typeof suppliers.$inferSelect;
+export type InsertSupplierItem = z.infer<typeof insertSupplierItemSchema>;
+export type SupplierItem = typeof supplierItems.$inferSelect;
 export type InsertPurchaseOrder = z.infer<typeof insertPurchaseOrderSchema>;
 export type PurchaseOrder = typeof purchaseOrders.$inferSelect;
 export type InsertPurchaseOrderItem = z.infer<typeof insertPurchaseOrderItemSchema>;
@@ -498,6 +531,7 @@ export const inventoryWasteLogs = pgTable("inventory_waste_logs", {
   restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
   inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
   inventoryTransactionId: varchar("inventory_transaction_id").notNull().references(() => inventoryTransactions.id, { onDelete: "cascade" }),
+  batchId: varchar("batch_id"),
   recordedBy: varchar("recorded_by").references(() => users.id, { onDelete: "set null" }),
   reason: text("reason").notNull(), // expired, damaged, preparation_waste, spoilage, other
   quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
@@ -522,6 +556,211 @@ export const insertInventoryWasteLogSchema = createInsertSchema(inventoryWasteLo
   id: true,
   createdAt: true,
 });
+
+// ============================================================================
+// INVENTORY BATCHES, LOT TRACEABILITY & EXPIRY TRACKING
+// ============================================================================
+
+export const inventoryBatches = pgTable("inventory_batches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  supplierId: varchar("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+  purchaseOrderId: varchar("purchase_order_id").references(() => purchaseOrders.id, { onDelete: "set null" }),
+  purchaseOrderReceiptId: varchar("purchase_order_receipt_id").references(() => purchaseOrderReceipts.id, { onDelete: "set null" }),
+  batchNumber: text("batch_number").notNull(),
+  receivedQuantity: decimal("received_quantity", { precision: 10, scale: 2 }).notNull(),
+  remainingQuantity: decimal("remaining_quantity", { precision: 10, scale: 2 }).notNull(),
+  unitCost: decimal("unit_cost", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  receivedAt: timestamp("received_at").defaultNow().notNull(),
+  expiryDate: timestamp("expiry_date"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("inventory_batches_restaurant_item_idx").on(table.restaurantId, table.inventoryItemId),
+  index("inventory_batches_fefo_idx").on(table.restaurantId, table.inventoryItemId, table.expiryDate, table.receivedAt),
+  index("inventory_batches_po_idx").on(table.purchaseOrderId),
+]);
+
+export const inventoryBatchMovements = pgTable("inventory_batch_movements", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  batchId: varchar("batch_id").notNull().references(() => inventoryBatches.id, { onDelete: "cascade" }),
+  inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  inventoryTransactionId: varchar("inventory_transaction_id").references(() => inventoryTransactions.id, { onDelete: "set null" }),
+  orderId: varchar("order_id").references((): any => orders.id, { onDelete: "set null" }),
+  wasteLogId: varchar("waste_log_id").references(() => inventoryWasteLogs.id, { onDelete: "set null" }),
+  movementType: text("movement_type").notNull(), // receive, deduct, restore, waste, adjustment
+  quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
+  previousRemaining: decimal("previous_remaining", { precision: 10, scale: 2 }).notNull(),
+  newRemaining: decimal("new_remaining", { precision: 10, scale: 2 }).notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("inventory_batch_movements_batch_idx").on(table.restaurantId, table.batchId),
+  index("inventory_batch_movements_order_idx").on(table.restaurantId, table.orderId),
+]);
+
+export type InventoryBatch = typeof inventoryBatches.$inferSelect;
+export type InventoryBatchMovement = typeof inventoryBatchMovements.$inferSelect;
+
+// ============================================================================
+// PREP RECIPES & SUB-RECIPE PRODUCTION
+// ============================================================================
+
+export const prepRecipes = pgTable("prep_recipes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  targetInventoryItemId: varchar("target_inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  expectedYield: decimal("expected_yield", { precision: 10, scale: 2 }).notNull(),
+  yieldUnit: text("yield_unit").notNull(),
+  shelfLifeDays: integer("shelf_life_days"),
+  notes: text("notes"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("prep_recipes_restaurant_idx").on(table.restaurantId),
+  uniqueIndex("prep_recipes_target_item_uq").on(table.restaurantId, table.targetInventoryItemId),
+]);
+
+export const prepRecipeIngredients = pgTable("prep_recipe_ingredients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  prepRecipeId: varchar("prep_recipe_id").notNull().references(() => prepRecipes.id, { onDelete: "cascade" }),
+  inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
+  unit: text("unit").notNull(),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("prep_recipe_ingredients_recipe_idx").on(table.prepRecipeId),
+  uniqueIndex("prep_recipe_ingredients_unique").on(table.prepRecipeId, table.inventoryItemId),
+]);
+
+export const prepProductionLogs = pgTable("prep_production_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  prepRecipeId: varchar("prep_recipe_id").notNull().references(() => prepRecipes.id, { onDelete: "cascade" }),
+  targetInventoryItemId: varchar("target_inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  resultingTransactionId: varchar("resulting_transaction_id").references(() => inventoryTransactions.id, { onDelete: "set null" }),
+  resultingBatchId: varchar("resulting_batch_id").references(() => inventoryBatches.id, { onDelete: "set null" }),
+  producedBy: varchar("produced_by").references(() => users.id, { onDelete: "set null" }),
+  batchNumber: text("batch_number").notNull(),
+  scaleFactor: decimal("scale_factor", { precision: 10, scale: 2 }).notNull().default("1.00"),
+  expectedYield: decimal("expected_yield", { precision: 10, scale: 2 }).notNull(),
+  actualYield: decimal("actual_yield", { precision: 10, scale: 2 }).notNull(),
+  yieldVariance: decimal("yield_variance", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  productionLossQty: decimal("production_loss_qty", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  totalIngredientCost: decimal("total_ingredient_cost", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  actualUnitCost: decimal("actual_unit_cost", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  idempotencyKey: text("idempotency_key"),
+  notes: text("notes"),
+  producedAt: timestamp("produced_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("prep_production_logs_restaurant_idx").on(table.restaurantId),
+  index("prep_production_logs_recipe_idx").on(table.prepRecipeId),
+  uniqueIndex("prep_production_logs_idempotency_idx")
+    .on(table.restaurantId, table.idempotencyKey)
+    .where(sql`${table.idempotencyKey} IS NOT NULL`),
+]);
+
+export const prepProductionIngredients = pgTable("prep_production_ingredients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  prepProductionLogId: varchar("prep_production_log_id").notNull().references(() => prepProductionLogs.id, { onDelete: "cascade" }),
+  inventoryItemId: varchar("inventory_item_id").notNull().references(() => inventoryItems.id, { onDelete: "cascade" }),
+  inventoryTransactionId: varchar("inventory_transaction_id").references(() => inventoryTransactions.id, { onDelete: "set null" }),
+  quantityConsumed: decimal("quantity_consumed", { precision: 10, scale: 2 }).notNull(),
+  unit: text("unit").notNull(),
+  unitCost: decimal("unit_cost", { precision: 10, scale: 2 }).notNull(),
+  totalCost: decimal("total_cost", { precision: 12, scale: 2 }).notNull(),
+  sourceBatchIds: jsonb("source_batch_ids").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("prep_production_ingredients_log_idx").on(table.prepProductionLogId),
+]);
+
+export type PrepRecipe = typeof prepRecipes.$inferSelect;
+export type PrepRecipeIngredient = typeof prepRecipeIngredients.$inferSelect;
+export type PrepProductionLog = typeof prepProductionLogs.$inferSelect;
+export type PrepProductionIngredient = typeof prepProductionIngredients.$inferSelect;
+
+// ============================================================================
+// POS STOCK GUARDS, AUTO-86, INVOICE MATCHING & PO DISPATCH
+// ============================================================================
+
+export const inventoryControlSettings = pgTable("inventory_control_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  lowStockWarningEnabled: boolean("low_stock_warning_enabled").notNull().default(false),
+  outOfStockBlockingEnabled: boolean("out_of_stock_blocking_enabled").notNull().default(false),
+  auto86Enabled: boolean("auto_86_enabled").notNull().default(false),
+  updatedBy: varchar("updated_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("inventory_control_settings_restaurant_uq").on(table.restaurantId),
+]);
+
+export interface PurchaseOrderInvoiceLine {
+  purchaseOrderItemId: string;
+  inventoryItemId: string;
+  itemName: string;
+  billedQuantity: string;
+  receivedQuantity: string;
+  billedUnitCost: string;
+  poUnitCost: string;
+  quantityVariance: string;
+  priceVariance: string;
+}
+
+export const purchaseOrderInvoices = pgTable("purchase_order_invoices", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  purchaseOrderId: varchar("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  invoiceNumber: text("invoice_number").notNull(),
+  invoiceDate: timestamp("invoice_date").defaultNow().notNull(),
+  billedSubtotal: decimal("billed_subtotal", { precision: 12, scale: 2 }).notNull(),
+  receivedValue: decimal("received_value", { precision: 12, scale: 2 }).notNull(),
+  quantityVariance: decimal("quantity_variance", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  priceVariance: decimal("price_variance", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  lineItems: jsonb("line_items").$type<PurchaseOrderInvoiceLine[]>().notNull().default([]),
+  reviewStatus: text("review_status").notNull().default("pending"), // pending, approved, disputed, resolved
+  reviewNotes: text("review_notes"),
+  reviewedBy: varchar("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at"),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("purchase_order_invoices_restaurant_idx").on(table.restaurantId),
+  index("purchase_order_invoices_po_idx").on(table.purchaseOrderId),
+  uniqueIndex("purchase_order_invoices_unique_num").on(table.restaurantId, table.purchaseOrderId, table.invoiceNumber),
+]);
+
+export const purchaseOrderDispatches = pgTable("purchase_order_dispatches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  purchaseOrderId: varchar("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull(), // printable, dry_run_email, dry_run_whatsapp
+  recipient: text("recipient"),
+  status: text("status").notNull().default("simulated"), // simulated, printed
+  referenceCode: text("reference_code").notNull(),
+  dispatchedBy: varchar("dispatched_by").references(() => users.id, { onDelete: "set null" }),
+  notes: text("notes"),
+  dispatchedAt: timestamp("dispatched_at").defaultNow().notNull(),
+}, (table) => [
+  index("purchase_order_dispatches_restaurant_idx").on(table.restaurantId),
+  index("purchase_order_dispatches_po_idx").on(table.purchaseOrderId),
+]);
+
+export type InventoryControlSettings = typeof inventoryControlSettings.$inferSelect;
+export type PurchaseOrderInvoice = typeof purchaseOrderInvoices.$inferSelect;
+export type PurchaseOrderDispatch = typeof purchaseOrderDispatches.$inferSelect;
 
 export type InsertInventoryWasteLog = z.infer<typeof insertInventoryWasteLogSchema>;
 export type InventoryWasteLog = typeof inventoryWasteLogs.$inferSelect;
@@ -627,6 +866,7 @@ export const diningTables = pgTable("dining_tables", {
   name: text("name"), // "Window Booth", "Private Room"
   capacity: integer("capacity").default(4),
   section: text("section"), // "Main Floor", "Patio", "Bar"
+  assignedServerId: varchar("assigned_server_id").references(() => users.id, { onDelete: "set null" }),
   status: text("status").default("available"), // available, occupied, reserved, cleaning
   isActive: boolean("is_active").default(true),
   positionX: integer("position_x"), // For floor plan
@@ -637,6 +877,36 @@ export const diningTables = pgTable("dining_tables", {
   uniqueIndex("dining_tables_restaurant_number_idx").on(table.restaurantId, table.number),
   index("dining_tables_restaurant_id_idx").on(table.restaurantId),
   index("dining_tables_status_idx").on(table.status),
+  index("dining_tables_assigned_server_idx").on(table.restaurantId, table.assignedServerId),
+]);
+
+// Customer & floor service requests (waiter calls, bill requests, etc.)
+export const serviceRequests = pgTable("service_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  tableId: varchar("table_id").references(() => diningTables.id, { onDelete: "set null" }),
+  orderId: varchar("order_id").references(() => orders.id, { onDelete: "set null" }),
+  qrTokenId: varchar("qr_token_id").references(() => qrTokens.id, { onDelete: "set null" }),
+  requestType: text("request_type").notNull(), // waiter_call, bill_request, water_cutlery, assistance
+  status: text("status").notNull().default("open"), // open, acknowledged, resolved, cancelled
+  source: text("source").notNull().default("qr"), // qr, pos
+  customerName: text("customer_name"),
+  notes: text("notes"),
+  assignedTo: varchar("assigned_to").references(() => users.id, { onDelete: "set null" }),
+  acknowledgedBy: varchar("acknowledged_by").references(() => users.id, { onDelete: "set null" }),
+  acknowledgedAt: timestamp("acknowledged_at"),
+  resolvedBy: varchar("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  resolvedAt: timestamp("resolved_at"),
+  resolutionNotes: text("resolution_notes"),
+  cancelledBy: varchar("cancelled_by").references(() => users.id, { onDelete: "set null" }),
+  cancelledAt: timestamp("cancelled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("service_requests_restaurant_id_idx").on(table.restaurantId),
+  index("service_requests_restaurant_status_idx").on(table.restaurantId, table.status),
+  index("service_requests_table_id_idx").on(table.tableId),
+  index("service_requests_assigned_to_idx").on(table.restaurantId, table.assignedTo),
 ]);
 
 // QR tokens for table ordering
@@ -660,6 +930,136 @@ export const qrTokens = pgTable("qr_tokens", {
 ]);
 
 // ============================================================================
+// CRM: CUSTOMERS
+// ============================================================================
+
+export const customers = pgTable("customers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  normalizedPhone: text("normalized_phone"),
+  email: text("email"),
+  normalizedEmail: text("normalized_email"),
+  birthday: date("birthday"),
+  notes: text("notes"),
+  loyaltyPointsBalance: integer("loyalty_points_balance").notNull().default(0),
+  lifetimePointsEarned: integer("lifetime_points_earned").notNull().default(0),
+  loyaltyTier: text("loyalty_tier").notNull().default("Bronze"),
+  emailOptIn: boolean("email_opt_in").notNull().default(false),
+  whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(false),
+  preferredChannel: text("preferred_channel").notNull().default("none"), // none, email, whatsapp, both
+  consentUpdatedAt: timestamp("consent_updated_at"),
+  unsubscribedAt: timestamp("unsubscribed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("customers_restaurant_id_idx").on(table.restaurantId),
+  index("customers_restaurant_name_idx").on(table.restaurantId, table.name),
+]);
+
+export const loyaltySettings = pgTable("loyalty_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().unique().references(() => restaurants.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  pointsPerUnit: decimal("points_per_unit", { precision: 10, scale: 4 }).notNull().default("1.0000"),
+  minQualifyingSpend: decimal("min_qualifying_spend", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  redemptionValuePerPoint: decimal("redemption_value_per_point", { precision: 10, scale: 4 }).notNull().default("0.1000"),
+  minRedeemPoints: integer("min_redeem_points").notNull().default(1),
+  maxRedeemPercent: integer("max_redeem_percent").notNull().default(50),
+  expiryDays: integer("expiry_days"),
+  tierConfig: jsonb("tier_config").$type<Array<{ name: string; minPoints: number }>>().notNull().default([
+    { name: "Bronze", minPoints: 0 },
+    { name: "Silver", minPoints: 500 },
+    { name: "Gold", minPoints: 1500 },
+  ]),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const loyaltyTransactions = pgTable("loyalty_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  orderId: varchar("order_id").references(() => orders.id, { onDelete: "set null" }),
+  refundId: varchar("refund_id"),
+  type: text("type").notNull(), // earned, redeemed, expired, reversed
+  pointsDelta: integer("points_delta").notNull(),
+  balanceAfter: integer("balance_after").notNull(),
+  currencyAmount: decimal("currency_amount", { precision: 10, scale: 2 }),
+  idempotencyKey: text("idempotency_key"),
+  expiresAt: timestamp("expires_at"),
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("loyalty_tx_restaurant_customer_idx").on(table.restaurantId, table.customerId, table.createdAt),
+  index("loyalty_tx_order_idx").on(table.orderId),
+]);
+
+export interface CustomerSegmentRules {
+  minVisits?: number;
+  maxVisits?: number;
+  minLifetimeSpend?: number;
+  maxInactiveDays?: number;
+  minInactiveDays?: number;
+  loyaltyTier?: string;
+  hasBirthdayMonth?: number;
+}
+
+export const customerSegments = pgTable("customer_segments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  rules: jsonb("rules").$type<CustomerSegmentRules>().notNull().default({}),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_segments_restaurant_idx").on(table.restaurantId),
+]);
+
+export const campaigns = pgTable("campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  segmentId: varchar("segment_id").references(() => customerSegments.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  channel: text("channel").notNull(), // email, whatsapp
+  status: text("status").notNull().default("draft"), // draft, scheduled, completed
+  subject: text("subject"),
+  messageBody: text("message_body").notNull(),
+  scheduledAt: timestamp("scheduled_at"),
+  completedAt: timestamp("completed_at"),
+  recipientCount: integer("recipient_count").notNull().default(0),
+  sentCount: integer("sent_count").notNull().default(0),
+  skippedOptOutCount: integer("skipped_opt_out_count").notNull().default(0),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("campaigns_restaurant_status_idx").on(table.restaurantId, table.status),
+]);
+
+export const campaignDeliveries = pgTable("campaign_deliveries", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  campaignId: varchar("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull(), // email, whatsapp
+  recipientAddress: text("recipient_address"),
+  status: text("status").notNull(), // queued, sent, skipped_opt_out, skipped_missing_contact, failed
+  providerName: text("provider_name"),
+  providerMessageId: text("provider_message_id"),
+  errorMessage: text("error_message"),
+  sentAt: timestamp("sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("campaign_deliveries_campaign_idx").on(table.restaurantId, table.campaignId),
+  uniqueIndex("campaign_deliveries_campaign_customer_uq").on(table.campaignId, table.customerId),
+]);
+
+// ============================================================================
 // ORDERS & ORDER ITEMS
 // ============================================================================
 
@@ -669,16 +1069,20 @@ export const orders = pgTable("orders", {
   currency: text("currency").notNull(),
   tableId: varchar("table_id").references(() => diningTables.id, { onDelete: "set null" }),
   serverId: varchar("server_id").references(() => users.id, { onDelete: "set null" }),
+  customerId: varchar("customer_id").references(() => customers.id, { onDelete: "set null" }),
   qrTokenId: varchar("qr_token_id").references(() => qrTokens.id, { onDelete: "set null" }),
   orderNumber: text("order_number").notNull(),
   displayNumber: integer("display_number"), // Short number for kitchen display
   status: text("status").default("pending"), // pending, confirmed, preparing, ready, served, completed, cancelled
+  priority: text("priority").notNull().default("normal"), // normal, high, rush
   orderType: text("order_type").default("dine_in"), // dine_in, takeaway, delivery, pickup
   source: text("source").default("pos"), // pos, qr, online, phone
   subtotal: decimal("subtotal", { precision: 10, scale: 2 }).default("0.00"),
   taxAmount: decimal("tax_amount", { precision: 10, scale: 2 }).default("0.00"),
   tipAmount: decimal("tip_amount", { precision: 10, scale: 2 }).default("0.00"),
   discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).default("0.00"),
+  loyaltyPointsRedeemed: integer("loyalty_points_redeemed").notNull().default(0),
+  loyaltyDiscountAmount: decimal("loyalty_discount_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
   total: decimal("total", { precision: 10, scale: 2 }).default("0.00"),
   paidAmount: decimal("paid_amount", { precision: 10, scale: 2 }).default("0.00"),
   notes: text("notes"),
@@ -976,11 +1380,28 @@ export const insertDiningTableSchema = createInsertSchema(diningTables).omit({
   updatedAt: true,
 });
 
+export const insertServiceRequestSchema = createInsertSchema(serviceRequests).omit({
+  id: true,
+  acknowledgedAt: true,
+  resolvedAt: true,
+  cancelledAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertQrTokenSchema = createInsertSchema(qrTokens).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
   lastScannedAt: true,
+});
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  normalizedPhone: true,
+  normalizedEmail: true,
+  createdAt: true,
+  updatedAt: true,
 });
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
@@ -1090,8 +1511,20 @@ export type Modifier = typeof modifiers.$inferSelect;
 export type InsertDiningTable = z.infer<typeof insertDiningTableSchema>;
 export type DiningTable = typeof diningTables.$inferSelect;
 
+export type InsertServiceRequest = z.infer<typeof insertServiceRequestSchema>;
+export type ServiceRequest = typeof serviceRequests.$inferSelect;
+
 export type InsertQrToken = z.infer<typeof insertQrTokenSchema>;
 export type QrToken = typeof qrTokens.$inferSelect;
+
+// Customers & Loyalty
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+export type Customer = typeof customers.$inferSelect;
+export type LoyaltySettings = typeof loyaltySettings.$inferSelect;
+export type LoyaltyTransaction = typeof loyaltyTransactions.$inferSelect;
+export type CustomerSegment = typeof customerSegments.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type CampaignDelivery = typeof campaignDeliveries.$inferSelect;
 
 // Orders
 export type InsertOrder = z.infer<typeof insertOrderSchema>;
@@ -1168,6 +1601,160 @@ export const adminAuditLogs = pgTable("admin_audit_logs", {
   index("admin_audit_logs_action_idx").on(table.action),
   index("admin_audit_logs_created_at_idx").on(table.createdAt),
 ]);
+
+// ============================================================================
+// TABLE RESERVATIONS & WAITLIST
+// ============================================================================
+
+export const tableReservations = pgTable("table_reservations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  tableId: varchar("table_id").references(() => diningTables.id, { onDelete: "set null" }),
+  customerId: varchar("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  customerName: text("customer_name").notNull(),
+  customerPhone: text("customer_phone"),
+  customerEmail: text("customer_email"),
+  partySize: integer("party_size").notNull(),
+  reservedFor: timestamp("reserved_for").notNull(),
+  durationMinutes: integer("duration_minutes").notNull().default(90),
+  status: text("status").notNull().default("confirmed"), // pending, confirmed, seated, completed, cancelled, no_show
+  notes: text("notes"),
+  seatedAt: timestamp("seated_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  cancelReason: text("cancel_reason"),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("table_reservations_restaurant_id_idx").on(table.restaurantId),
+  index("table_reservations_table_id_idx").on(table.tableId),
+  index("table_reservations_reserved_for_idx").on(table.reservedFor),
+  index("table_reservations_status_idx").on(table.status),
+]);
+
+export const waitlistEntries = pgTable("waitlist_entries", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  customerId: varchar("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  customerName: text("customer_name").notNull(),
+  customerPhone: text("customer_phone"),
+  customerEmail: text("customer_email"),
+  partySize: integer("party_size").notNull(),
+  estimatedWaitMinutes: integer("estimated_wait_minutes").notNull().default(15),
+  status: text("status").notNull().default("waiting"), // waiting, notified, seated, cancelled, expired
+  assignedTableId: varchar("assigned_table_id").references(() => diningTables.id, { onDelete: "set null" }),
+  notes: text("notes"),
+  notifiedAt: timestamp("notified_at"),
+  seatedAt: timestamp("seated_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("waitlist_entries_restaurant_id_idx").on(table.restaurantId),
+  index("waitlist_entries_status_idx").on(table.status),
+  index("waitlist_entries_created_at_idx").on(table.createdAt),
+]);
+
+export type TableReservation = typeof tableReservations.$inferSelect;
+export type InsertTableReservation = typeof tableReservations.$inferInsert;
+export type WaitlistEntry = typeof waitlistEntries.$inferSelect;
+export type InsertWaitlistEntry = typeof waitlistEntries.$inferInsert;
+
+// ============================================================================
+// STAFF SCHEDULING & TIME CLOCK
+// ============================================================================
+
+export const staffShifts = pgTable("staff_shifts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  roleName: text("role_name"),
+  station: text("station"),
+  startsAt: timestamp("starts_at").notNull(),
+  endsAt: timestamp("ends_at").notNull(),
+  hourlyRate: decimal("hourly_rate", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  status: text("status").notNull().default("scheduled"), // scheduled, confirmed, completed, cancelled, missed
+  notes: text("notes"),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("staff_shifts_restaurant_id_idx").on(table.restaurantId),
+  index("staff_shifts_user_id_idx").on(table.userId),
+  index("staff_shifts_starts_at_idx").on(table.startsAt),
+]);
+
+export const staffTimeClocks = pgTable("staff_time_clocks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  shiftId: varchar("shift_id").references(() => staffShifts.id, { onDelete: "set null" }),
+  clockInAt: timestamp("clock_in_at").defaultNow().notNull(),
+  breakStartAt: timestamp("break_start_at"),
+  breakMinutes: integer("break_minutes").notNull().default(0),
+  clockOutAt: timestamp("clock_out_at"),
+  hourlyRate: decimal("hourly_rate", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  workedMinutes: integer("worked_minutes").notNull().default(0),
+  laborCost: decimal("labor_cost", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  status: text("status").notNull().default("clocked_in"), // clocked_in, on_break, clocked_out
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("staff_time_clocks_restaurant_id_idx").on(table.restaurantId),
+  index("staff_time_clocks_user_id_idx").on(table.userId),
+  index("staff_time_clocks_clock_in_idx").on(table.clockInAt),
+  index("staff_time_clocks_status_idx").on(table.status),
+]);
+
+export type StaffShift = typeof staffShifts.$inferSelect;
+export type InsertStaffShift = typeof staffShifts.$inferInsert;
+export type StaffTimeClock = typeof staffTimeClocks.$inferSelect;
+export type InsertStaffTimeClock = typeof staffTimeClocks.$inferInsert;
+
+// ============================================================================
+// MULTI-LOCATION / ORGANIZATIONS
+// ============================================================================
+
+export const organizations = pgTable("organizations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  ownerUserId: varchar("owner_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("organizations_slug_idx").on(table.slug),
+  index("organizations_owner_user_id_idx").on(table.ownerUserId),
+]);
+
+export const organizationRestaurants = pgTable("organization_restaurants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  organizationId: varchar("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  locationCode: text("location_code"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("organization_restaurants_unique_idx").on(table.organizationId, table.restaurantId),
+  index("organization_restaurants_restaurant_id_idx").on(table.restaurantId),
+]);
+
+export const organizationMembers = pgTable("organization_members", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  organizationId: varchar("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull().default("viewer"), // owner, admin, viewer
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("organization_members_unique_idx").on(table.organizationId, table.userId),
+  index("organization_members_user_id_idx").on(table.userId),
+]);
+
+export type Organization = typeof organizations.$inferSelect;
+export type OrganizationRestaurant = typeof organizationRestaurants.$inferSelect;
+export type OrganizationMember = typeof organizationMembers.$inferSelect;
 
 export const insertAdminAuditLogSchema = createInsertSchema(adminAuditLogs).omit({
   id: true,
