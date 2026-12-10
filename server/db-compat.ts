@@ -46,6 +46,7 @@ export interface SchemaCapabilities {
   hasPromotionTables?: boolean;
   hasGiftCardTables?: boolean;
   hasWaiterTableColumns?: boolean;
+  hasServiceRequestsTable?: boolean;
 }
 
 const CAPABILITY_CACHE_TTL_MS = 5000;
@@ -196,7 +197,8 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
       EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'dining_tables' AND column_name = 'assigned_server_id'
-      ) AS has_waiter_table_columns
+      ) AS has_waiter_table_columns,
+      (to_regclass('public.service_requests') IS NOT NULL) AS has_service_requests_table
   `);
 
   const row = (result?.rows?.[0] ?? {}) as Record<string, unknown>;
@@ -230,6 +232,7 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
     hasPromotionTables: toBoolean(row.has_promotion_tables),
     hasGiftCardTables: toBoolean(row.has_gift_card_tables),
     hasWaiterTableColumns: toBoolean(row.has_waiter_table_columns),
+    hasServiceRequestsTable: toBoolean(row.has_service_requests_table),
   };
 
   cachedCapabilities = {

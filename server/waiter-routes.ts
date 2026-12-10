@@ -18,6 +18,7 @@ import {
   requireRestaurantAccess,
 } from "./auth/middleware";
 import { getTenantRoom } from "./auth/socket-auth";
+import { getOrderColumns, getSchemaCapabilities } from "./db-compat";
 
 export const FLOOR_STAFF_ROLES = new Set(["server", "manager", "admin"]);
 
@@ -782,41 +783,70 @@ export function registerWaiterRoutes(app: Express): void {
       try {
         const { restaurantId } = req.params;
         const currentUserId = req.user?.userId ?? null;
+        const caps = await getSchemaCapabilities();
 
         const [tableRows, activeRequests, activeOrders] = await Promise.all([
+          caps.hasWaiterTableColumns
+            ? db
+                .select({
+                  table: diningTables,
+                  serverFirstName: users.firstName,
+                  serverLastName: users.lastName,
+                  serverEmail: users.email,
+                })
+                .from(diningTables)
+                .leftJoin(users, eq(diningTables.assignedServerId, users.id))
+                .where(eq(diningTables.restaurantId, restaurantId))
+                .orderBy(diningTables.number)
+            : (
+                await db
+                  .select({
+                    id: diningTables.id,
+                    restaurantId: diningTables.restaurantId,
+                    number: diningTables.number,
+                    name: diningTables.name,
+                    capacity: diningTables.capacity,
+                    section: diningTables.section,
+                    status: diningTables.status,
+                    isActive: diningTables.isActive,
+                    positionX: diningTables.positionX,
+                    positionY: diningTables.positionY,
+                    createdAt: diningTables.createdAt,
+                    updatedAt: diningTables.updatedAt,
+                  })
+                  .from(diningTables)
+                  .where(eq(diningTables.restaurantId, restaurantId))
+                  .orderBy(diningTables.number)
+              ).map((row) => ({
+                table: { ...row, assignedServerId: null },
+                serverFirstName: null,
+                serverLastName: null,
+                serverEmail: null,
+              })),
+          caps.hasServiceRequestsTable
+            ? db
+                .select({
+                  request: serviceRequests,
+                  tableNumber: diningTables.number,
+                  tableName: diningTables.name,
+                  tableSection: diningTables.section,
+                  assigneeFirstName: users.firstName,
+                  assigneeLastName: users.lastName,
+                  assigneeEmail: users.email,
+                })
+                .from(serviceRequests)
+                .leftJoin(diningTables, eq(serviceRequests.tableId, diningTables.id))
+                .leftJoin(users, eq(serviceRequests.assignedTo, users.id))
+                .where(
+                  and(
+                    eq(serviceRequests.restaurantId, restaurantId),
+                    inArray(serviceRequests.status, ["open", "acknowledged"])
+                  )
+                )
+                .orderBy(desc(serviceRequests.createdAt))
+            : Promise.resolve([]),
           db
-            .select({
-              table: diningTables,
-              serverFirstName: users.firstName,
-              serverLastName: users.lastName,
-              serverEmail: users.email,
-            })
-            .from(diningTables)
-            .leftJoin(users, eq(diningTables.assignedServerId, users.id))
-            .where(eq(diningTables.restaurantId, restaurantId))
-            .orderBy(diningTables.number),
-          db
-            .select({
-              request: serviceRequests,
-              tableNumber: diningTables.number,
-              tableName: diningTables.name,
-              tableSection: diningTables.section,
-              assigneeFirstName: users.firstName,
-              assigneeLastName: users.lastName,
-              assigneeEmail: users.email,
-            })
-            .from(serviceRequests)
-            .leftJoin(diningTables, eq(serviceRequests.tableId, diningTables.id))
-            .leftJoin(users, eq(serviceRequests.assignedTo, users.id))
-            .where(
-              and(
-                eq(serviceRequests.restaurantId, restaurantId),
-                inArray(serviceRequests.status, ["open", "acknowledged"])
-              )
-            )
-            .orderBy(desc(serviceRequests.createdAt)),
-          db
-            .select()
+            .select(getOrderColumns(caps))
             .from(orders)
             .where(
               and(
