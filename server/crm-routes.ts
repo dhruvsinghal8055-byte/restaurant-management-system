@@ -251,6 +251,9 @@ export function registerCrmRoutes(app: Express): void {
         }
 
         const caps = await getSchemaCapabilities();
+        if (!caps.hasCustomersTable) {
+          return res.json({ customers: [] });
+        }
         const customerList = await db
           .select(getCustomerColumns(caps))
           .from(customers)

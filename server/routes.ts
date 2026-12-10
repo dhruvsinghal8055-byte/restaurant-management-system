@@ -3638,17 +3638,53 @@ export async function registerRoutes(
       try {
         const { restaurantId } = req.params;
         const { categoryId } = req.query;
+        const caps = await getSchemaCapabilities();
 
         const conditions = [eq(menuItems.restaurantId, restaurantId)];
         if (categoryId) {
           conditions.push(eq(menuItems.categoryId, categoryId as string));
         }
 
-        const items = await db
-          .select()
-          .from(menuItems)
-          .where(and(...conditions))
-          .orderBy(menuItems.sortOrder);
+        const items =
+          caps.hasMenuItemAuto86Column && caps.hasMenuItemKitchenStation
+            ? await db
+                .select()
+                .from(menuItems)
+                .where(and(...conditions))
+                .orderBy(menuItems.sortOrder)
+            : (
+                await db
+                  .select({
+                    id: menuItems.id,
+                    restaurantId: menuItems.restaurantId,
+                    categoryId: menuItems.categoryId,
+                    name: menuItems.name,
+                    description: menuItems.description,
+                    price: menuItems.price,
+                    compareAtPrice: menuItems.compareAtPrice,
+                    cost: menuItems.cost,
+                    imageUrl: menuItems.imageUrl,
+                    sku: menuItems.sku,
+                    barcode: menuItems.barcode,
+                    isAvailable: menuItems.isAvailable,
+                    isPopular: menuItems.isPopular,
+                    isNew: menuItems.isNew,
+                    preparationTime: menuItems.preparationTime,
+                    calories: menuItems.calories,
+                    allergens: menuItems.allergens,
+                    tags: menuItems.tags,
+                    sortOrder: menuItems.sortOrder,
+                    createdAt: menuItems.createdAt,
+                    updatedAt: menuItems.updatedAt,
+                  })
+                  .from(menuItems)
+                  .where(and(...conditions))
+                  .orderBy(menuItems.sortOrder)
+              ).map((item) => ({
+                ...item,
+                autoDisabledByStock: false,
+                kitchenStation: "main",
+              }));
 
         res.json(items);
       } catch (error) {

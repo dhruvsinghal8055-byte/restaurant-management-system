@@ -337,11 +337,32 @@ export async function queryWasteLogsAndSummary(executor: any, params: WasteFilte
   }
 
   const [rawLogs, invRows] = await Promise.all([
-    executor
-      .select()
-      .from(inventoryWasteLogs)
-      .where(and(...conditions))
-      .orderBy(desc(inventoryWasteLogs.wastedAt)),
+    caps.hasInventoryBatchTables
+      ? executor
+          .select()
+          .from(inventoryWasteLogs)
+          .where(and(...conditions))
+          .orderBy(desc(inventoryWasteLogs.wastedAt))
+      : executor
+          .select({
+            id: inventoryWasteLogs.id,
+            restaurantId: inventoryWasteLogs.restaurantId,
+            inventoryItemId: inventoryWasteLogs.inventoryItemId,
+            inventoryTransactionId: inventoryWasteLogs.inventoryTransactionId,
+            recordedBy: inventoryWasteLogs.recordedBy,
+            reason: inventoryWasteLogs.reason,
+            quantity: inventoryWasteLogs.quantity,
+            unit: inventoryWasteLogs.unit,
+            unitCost: inventoryWasteLogs.unitCost,
+            totalCostImpact: inventoryWasteLogs.totalCostImpact,
+            notes: inventoryWasteLogs.notes,
+            idempotencyKey: inventoryWasteLogs.idempotencyKey,
+            wastedAt: inventoryWasteLogs.wastedAt,
+            createdAt: inventoryWasteLogs.createdAt,
+          })
+          .from(inventoryWasteLogs)
+          .where(and(...conditions))
+          .orderBy(desc(inventoryWasteLogs.wastedAt)),
     executor
       .select(getInventoryItemColumns(caps))
       .from(inventoryItems)
