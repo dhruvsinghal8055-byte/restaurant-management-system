@@ -7,6 +7,12 @@ import * as schema from "@shared/schema";
 // These are set automatically by Replit's PostgreSQL or can be configured via .env
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  max: process.env.VERCEL ? 5 : 20,
+  idleTimeoutMillis: 30000,
+});
+
+pool.on("error", (err) => {
+  console.error("[db] Unexpected PostgreSQL pool error:", err.message);
 });
 
 const realDb = drizzle(pool, { schema });

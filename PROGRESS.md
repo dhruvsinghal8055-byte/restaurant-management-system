@@ -56,10 +56,37 @@
 
 ---
 
+### 9. Promotions, Gift Cards & Advanced Billing (Complete)
+- **Milestone 1**: Promotional Rules, Discount Codes & Happy Hour Pricing (`0021_promotions_and_coupons.sql` applied, percentage/fixed discounts, coupon usage limits & expiry, item/category/channel eligibility, timezone-aware happy hour, POS/QR/Online checkout integration, and Z-report `discountAttribution`; `4/4` tests passing)
+- **Milestone 2**: Gift Cards & Store Credit (`0022_gift_cards_and_ledger.sql` applied, unique tenant-scoped gift cards, issuance, activation, lookup, partial redemption, refunds, immutable `gift_card_transactions` ledger trigger, and POS/QR/Online checkout integration; `3/3` tests passing)
+- **Milestone 3**: Multi-Tender Split Payments, Service Charge / Auto-Gratuity & Audited Adjustments (reuses `restaurant_settings` / `payments` / `admin_audit_logs` with no new migration required; atomic multi-tender split payments including gift cards, configurable service charge & party-size auto-gratuity rules, audited manager bill adjustments, and `Advanced Billing` UI tab; `3/3` tests passing)
+
+---
+
+## Current Platform & Verification Status
+- **Feature Phases**: All planned core feature phases (1–9, M1–M3) completed.
+- **Verification (Node v22.23.2)**:
+  - `npm run check` (`tsc`): passing.
+  - `npm run build`: passing (`dist/public`, `dist/index.cjs`, `api/index.cjs`).
+  - Regression suites: **57/57** passing across all 13 feature test suites.
+  - `npm audit --omit=dev`: **0 vulnerabilities** (`found 0 vulnerabilities`).
+- **Deployment Strategy**:
+  - **Vercel** remains the development, testing, and preview platform.
+  - **Cloudflare migration** is deferred until production launch.
+- **Hardening & Known Vercel Serverless Limitations**:
+  - Applied `trust proxy`, `x-powered-by` removal, security headers, production auth-log redaction, safe error handling, PostgreSQL pool error handling, `/uploads` `nosniff`, and `CORS_ORIGIN` support.
+  - **Vercel Limitations**:
+    1. **Ephemeral File Uploads**: `/api/upload` uses `os.tmpdir()/uploads` on Vercel serverless (ephemeral per lambda instance; production requires persistent object storage such as R2/S3).
+    2. **Socket.IO Real-Time Support**: Long-lived WebSocket connections in `server/routes.ts` are not natively supported on Vercel serverless functions alone.
+- **Dependencies**:
+  - Upgraded `ws@^8.23.2` (with `engine.io-client` override), `picomatch@^4.0.7` (with `tinyglobby` override), `drizzle-orm@^0.45.4`, `drizzle-zod@^0.8.3`, `zod@^4.6.7`, `zod-validation-error@^5.0.0`, and `@hookform/resolvers@^5.2.2`.
+  - Migrated `ZodError.errors` -> `issues`, `.flatten().fieldErrors` -> `z.flattenError(...).fieldErrors`, and `tables.tsx` capacity input typing.
+
 ## Pending Integration Checkpoints
-- **Interactive Browser Click-Through**: Consolidated end-to-end browser verification of CRM, Inventory & Procurement, KDS M1–M3, Online Ordering M1–M3, Reporting M1–M3, Table Reservations M1–M3, Staff Scheduling M1–M3, and Multi-Location M1–M3 UI workflows remains pending due to unavailable browser tooling in this environment.
+- **Interactive Browser Click-Through (Blocked)**: Attempted consolidated browser verification on `http://localhost:5005`; `chrome_devtools` MCP server / browser tools are unavailable in this environment (0 pages visited interactively).
+  - **Live API & Regression Verification Passed**: Authenticated `GET` smoke checks against `http://localhost:5005` (`john@flyingfork.com`, `flying-fork`) returned `200` across CRM (`/customers`), Inventory (`/inventory`), KDS (`/kds/orders`), Online Ordering (`/api/online/flying-fork/menu`), Reporting (`/reports/z-report`), Reservations (`/reservations`), Scheduling (`/shifts`), Multi-Location (`/api/organizations`), Promotions (`/promotions`), Gift Cards (`/gift-cards`), and Advanced Billing (`/billing/settings`); `npm run check`, `npm run build`, and `57/57` focused regression tests passed on Node v22.23.2.
 
 ---
 
 ## Next Planned Phase
-- **Promotions, Gift Cards & Advanced Billing** — Milestone 1: **Promotional Rules, Discount Codes & Happy Hour Pricing** (tenant-scoped time/channel/item-eligible promotions and coupon validation across POS, QR, and Online Ordering with exact BigInt discount calculation and reporting attribution).
+- **POS Hardware, Receipt Printing & Offline Resilience** — Milestone 1: **Thermal/Kitchen Printer Routing & Formatted Receipt/KOT Templates**.

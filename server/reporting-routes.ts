@@ -12,6 +12,8 @@ import {
   orderRefunds,
   orders,
   payments,
+  promotionRedemptions,
+  promotions,
   restaurants,
   users,
 } from "@shared/schema";
@@ -532,6 +534,66 @@ export function computeWasteAdjustedFoodCost(params: {
   };
 }
 
+export function computePromotionDiscountAttribution(params: {
+  redemptions: Array<{
+    promotionId: string;
+    promotionName: string;
+    promoType: string;
+    code: string | null;
+    channel: string;
+    discountAmount: string | null;
+  }>;
+  decimals: number;
+}) {
+  const byPromo = new Map<
+    string,
+    {
+      promotionId: string;
+      name: string;
+      promoType: string;
+      code: string | null;
+      redemptionsCount: number;
+      discountMinor: bigint;
+      channels: Set<string>;
+    }
+  >();
+
+  let totalPromoDiscountMinor = BigInt(0);
+  for (const r of params.redemptions) {
+    const discMinor = toMinorSafe(r.discountAmount, params.decimals);
+    totalPromoDiscountMinor += discMinor;
+    const existing = byPromo.get(r.promotionId) || {
+      promotionId: r.promotionId,
+      name: r.promotionName,
+      promoType: r.promoType,
+      code: r.code,
+      redemptionsCount: 0,
+      discountMinor: BigInt(0),
+      channels: new Set<string>(),
+    };
+    existing.redemptionsCount += 1;
+    existing.discountMinor += discMinor;
+    existing.channels.add(r.channel);
+    byPromo.set(r.promotionId, existing);
+  }
+
+  return {
+    totalRedemptions: params.redemptions.length,
+    totalPromoDiscount: fromMinorUnits(totalPromoDiscountMinor, params.decimals),
+    byPromotion: Array.from(byPromo.values())
+      .map((entry) => ({
+        promotionId: entry.promotionId,
+        name: entry.name,
+        promoType: entry.promoType,
+        code: entry.code,
+        redemptionsCount: entry.redemptionsCount,
+        totalDiscount: fromMinorUnits(entry.discountMinor, params.decimals),
+        channels: Array.from(entry.channels).sort(),
+      }))
+      .sort((a, b) => b.redemptionsCount - a.redemptionsCount),
+  };
+}
+
 async function buildZReportForRestaurant(params: {
   restaurantId: string;
   startDate: Date;
@@ -617,11 +679,38 @@ async function buildZReportForRestaurant(params: {
     countedCashMinor,
   });
 
+  const promoRedemptionsRows = caps.hasPromotionTables
+    ? await db
+        .select({
+          promotionId: promotionRedemptions.promotionId,
+          promotionName: promotions.name,
+          promoType: promotions.promoType,
+          code: promotionRedemptions.code,
+          channel: promotionRedemptions.channel,
+          discountAmount: promotionRedemptions.discountAmount,
+        })
+        .from(promotionRedemptions)
+        .innerJoin(promotions, eq(promotionRedemptions.promotionId, promotions.id))
+        .where(
+          and(
+            eq(promotionRedemptions.restaurantId, restaurantId),
+            gte(promotionRedemptions.createdAt, startDate),
+            lte(promotionRedemptions.createdAt, endDate)
+          )
+        )
+    : [];
+
+  const discountAttribution = computePromotionDiscountAttribution({
+    redemptions: promoRedemptionsRows,
+    decimals,
+  });
+
   return {
     restaurant: { id: rest.id, name: rest.name, currency },
     period: { startDate: startDate.toISOString(), endDate: endDate.toISOString() },
     decimals,
     ...computed,
+    discountAttribution,
   };
 }
 
@@ -716,7 +805,7 @@ export function registerReportingRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid shift close payload",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 

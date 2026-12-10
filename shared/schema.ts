@@ -1756,6 +1756,103 @@ export type Organization = typeof organizations.$inferSelect;
 export type OrganizationRestaurant = typeof organizationRestaurants.$inferSelect;
 export type OrganizationMember = typeof organizationMembers.$inferSelect;
 
+// ============================================================================
+// PROMOTIONS, COUPONS & HAPPY HOUR PRICING
+// ============================================================================
+
+export const promotions = pgTable("promotions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  promoType: text("promo_type").notNull().default("coupon"), // coupon | happy_hour | auto
+  code: text("code"),
+  discountType: text("discount_type").notNull(), // percentage | fixed
+  discountValue: decimal("discount_value", { precision: 10, scale: 2 }).notNull(),
+  maxDiscountAmount: decimal("max_discount_amount", { precision: 10, scale: 2 }),
+  minOrderAmount: decimal("min_order_amount", { precision: 10, scale: 2 }).notNull().default("0.00"),
+  scope: text("scope").notNull().default("order"), // order | item | category
+  eligibleItemIds: jsonb("eligible_item_ids").$type<string[]>().notNull().default([]),
+  eligibleCategoryIds: jsonb("eligible_category_ids").$type<string[]>().notNull().default([]),
+  eligibleChannels: jsonb("eligible_channels").$type<Array<"pos" | "qr" | "online">>().notNull().default(["pos", "qr", "online"]),
+  daysOfWeek: jsonb("days_of_week").$type<number[]>().notNull().default([]),
+  happyHourStart: text("happy_hour_start"),
+  happyHourEnd: text("happy_hour_end"),
+  startsAt: timestamp("starts_at"),
+  endsAt: timestamp("ends_at"),
+  maxUses: integer("max_uses"),
+  usedCount: integer("used_count").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("promotions_restaurant_id_idx").on(table.restaurantId),
+  index("promotions_active_type_idx").on(table.restaurantId, table.isActive, table.promoType),
+]);
+
+export const promotionRedemptions = pgTable("promotion_redemptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  promotionId: varchar("promotion_id").notNull().references(() => promotions.id, { onDelete: "cascade" }),
+  orderId: varchar("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+  code: text("code"),
+  channel: text("channel").notNull(), // pos | qr | online
+  discountAmount: decimal("discount_amount", { precision: 10, scale: 2 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("promotion_redemptions_order_unique_idx").on(table.orderId),
+  index("promotion_redemptions_restaurant_created_idx").on(table.restaurantId, table.createdAt),
+  index("promotion_redemptions_promotion_id_idx").on(table.promotionId),
+]);
+
+export type Promotion = typeof promotions.$inferSelect;
+export type InsertPromotion = typeof promotions.$inferInsert;
+export type PromotionRedemption = typeof promotionRedemptions.$inferSelect;
+
+// ============================================================================
+// GIFT CARDS & STORE CREDIT LEDGER
+// ============================================================================
+
+export const giftCards = pgTable("gift_cards", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  code: text("code").notNull(),
+  currency: text("currency").notNull(),
+  initialBalance: decimal("initial_balance", { precision: 10, scale: 2 }).notNull(),
+  currentBalance: decimal("current_balance", { precision: 10, scale: 2 }).notNull(),
+  status: text("status").notNull().default("issued"), // issued | active | depleted | cancelled
+  customerId: varchar("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  issuedBy: varchar("issued_by").references(() => users.id, { onDelete: "set null" }),
+  activatedAt: timestamp("activated_at"),
+  expiresAt: timestamp("expires_at"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_cards_restaurant_status_idx").on(table.restaurantId, table.status),
+]);
+
+export const giftCardTransactions = pgTable("gift_card_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  restaurantId: varchar("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  giftCardId: varchar("gift_card_id").notNull().references(() => giftCards.id, { onDelete: "cascade" }),
+  orderId: varchar("order_id").references(() => orders.id, { onDelete: "set null" }),
+  txType: text("tx_type").notNull(), // issue | activate | redeem | refund | adjust
+  amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+  balanceAfter: decimal("balance_after", { precision: 10, scale: 2 }).notNull(),
+  idempotencyKey: text("idempotency_key"),
+  createdBy: varchar("created_by").references(() => users.id, { onDelete: "set null" }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_card_transactions_card_created_idx").on(table.giftCardId, table.createdAt),
+  index("gift_card_transactions_restaurant_idx").on(table.restaurantId, table.createdAt),
+]);
+
+export type GiftCard = typeof giftCards.$inferSelect;
+export type GiftCardTransaction = typeof giftCardTransactions.$inferSelect;
+
 export const insertAdminAuditLogSchema = createInsertSchema(adminAuditLogs).omit({
   id: true,
   createdAt: true,

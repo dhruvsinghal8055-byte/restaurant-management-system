@@ -90,6 +90,8 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
   const [postalCode, setPostalCode] = useState("");
   const [instructions, setInstructions] = useState("");
   const [notes, setNotes] = useState("");
+  const [promoCode, setPromoCode] = useState("");
+  const [giftCardCode, setGiftCardCode] = useState("");
   const [orderTiming, setOrderTiming] = useState<"asap" | "scheduled">("asap");
   const [scheduledFor, setScheduledFor] = useState("");
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>("");
@@ -177,6 +179,8 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
                 ? new Date(scheduledFor).toISOString()
                 : undefined,
             notes: notes.trim() || undefined,
+            promoCode: promoCode.trim() || undefined,
+            giftCardCode: giftCardCode.trim() || undefined,
             deliveryAddress:
               orderType === "delivery"
                 ? {
@@ -406,6 +410,26 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Your name"
                     data-testid="input-store-name"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Promo Code (optional)</Label>
+                  <Input
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                    placeholder="SAVE15"
+                    className="font-mono"
+                    data-testid="input-store-promo-code"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Gift Card Code (optional)</Label>
+                  <Input
+                    value={giftCardCode}
+                    onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
+                    placeholder="GC-XXXX-XXXX"
+                    className="font-mono"
+                    data-testid="input-store-gift-card-code"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">

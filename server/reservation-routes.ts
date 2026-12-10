@@ -333,7 +333,7 @@ export function registerReservationRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid reservation data",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -483,7 +483,7 @@ export function registerReservationRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid reservation update",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -838,7 +838,7 @@ export function registerReservationRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid waitlist data",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -1248,7 +1248,7 @@ export function registerReservationRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid reservation booking",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 

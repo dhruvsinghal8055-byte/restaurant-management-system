@@ -43,6 +43,8 @@ export interface SchemaCapabilities {
   hasReservationTables?: boolean;
   hasStaffSchedulingTables?: boolean;
   hasOrganizationTables?: boolean;
+  hasPromotionTables?: boolean;
+  hasGiftCardTables?: boolean;
 }
 
 const CAPABILITY_CACHE_TTL_MS = 5000;
@@ -181,7 +183,15 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
         to_regclass('public.organizations') IS NOT NULL
         AND to_regclass('public.organization_restaurants') IS NOT NULL
         AND to_regclass('public.organization_members') IS NOT NULL
-      ) AS has_organization_tables
+      ) AS has_organization_tables,
+      (
+        to_regclass('public.promotions') IS NOT NULL
+        AND to_regclass('public.promotion_redemptions') IS NOT NULL
+      ) AS has_promotion_tables,
+      (
+        to_regclass('public.gift_cards') IS NOT NULL
+        AND to_regclass('public.gift_card_transactions') IS NOT NULL
+      ) AS has_gift_card_tables
   `);
 
   const row = (result?.rows?.[0] ?? {}) as Record<string, unknown>;
@@ -212,6 +222,8 @@ export async function getSchemaCapabilities(executor?: any): Promise<SchemaCapab
     hasReservationTables: toBoolean(row.has_reservation_tables),
     hasStaffSchedulingTables: toBoolean(row.has_staff_scheduling_tables),
     hasOrganizationTables: toBoolean(row.has_organization_tables),
+    hasPromotionTables: toBoolean(row.has_promotion_tables),
+    hasGiftCardTables: toBoolean(row.has_gift_card_tables),
   };
 
   cachedCapabilities = {

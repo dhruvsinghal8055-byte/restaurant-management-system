@@ -127,6 +127,20 @@
       "when": 1764730000000,
       "tag": "0020_organizations_and_multi_location",
       "breakpoints": false
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1764740000000,
+      "tag": "0021_promotions_and_coupons",
+      "breakpoints": false
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1764750000000,
+      "tag": "0022_gift_cards_and_ledger",
+      "breakpoints": false
     }
   ]
 }

@@ -37,6 +37,7 @@ import OnlineStorefront from "@/pages/store/online-storefront";
 import ReservationsPage from "@/pages/dashboard/reservations";
 import SchedulingPage from "@/pages/dashboard/scheduling";
 import OrganizationDashboard from "@/pages/dashboard/organization";
+import PromotionsPage from "@/pages/dashboard/promotions";
 import {
   GuestReservationBooking,
   GuestReservationStatus,
@@ -209,6 +210,13 @@ function AppRouter() {
         <ProtectedRoute requireRestaurantAccess requiredPermissions={["reports:read"]}>
           <DashboardLayout>
             <OrganizationDashboard />
+          </DashboardLayout>
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/promotions">
+        <ProtectedRoute requireRestaurantAccess requiredPermissions={["menu:read"]}>
+          <DashboardLayout>
+            <PromotionsPage />
           </DashboardLayout>
         </ProtectedRoute>
       </Route>

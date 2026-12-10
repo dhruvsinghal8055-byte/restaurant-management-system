@@ -15,6 +15,11 @@ import { registerReportingRoutes } from "./reporting-routes";
 import { registerReservationRoutes } from "./reservation-routes";
 import { registerStaffSchedulingRoutes } from "./staff-scheduling-routes";
 import { registerOrganizationRoutes } from "./organization-routes";
+import { registerPromotionsRoutes } from "./promotions-routes";
+import { applyOrderPromotionInTx, PromoOrderError } from "./promotions-service";
+import { registerGiftCardRoutes } from "./gift-cards-routes";
+import { GiftCardError, redeemGiftCardInTx } from "./gift-cards-service";
+import { registerAdvancedBillingRoutes } from "./advanced-billing-routes";
 import { inferItemCourse, ITEM_PREP_STATUSES, normalizeKitchenStation, type ItemPrepStatus } from "@shared/kds";
 import { registerCrmRoutes, resolveOrderCustomerLink } from "./crm-routes";
 import { registerLoyaltyRoutes } from "./loyalty-routes";
@@ -510,6 +515,7 @@ export async function registerRoutes(
     if (!allowedExts.includes(ext)) {
       return res.status(403).json({ error: "Forbidden" });
     }
+    res.setHeader("X-Content-Type-Options", "nosniff");
     next();
   }, express.static(uploadsDir));
 
@@ -531,7 +537,9 @@ export async function registerRoutes(
   // ============================================================================
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: "*",
+      origin: process.env.CORS_ORIGIN
+        ? process.env.CORS_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean)
+        : "*",
       methods: ["GET", "POST"]
     },
     path: "/socket.io"
@@ -690,7 +698,7 @@ export async function registerRoutes(
       if (!validation.success) {
         return res.status(400).json({
           error: "Validation Error",
-          message: validation.error.errors[0].message
+          message: validation.error.issues[0]?.message || "Invalid input"
         });
       }
 
@@ -5788,6 +5796,9 @@ const qrThemeColors = rawColors
     guestCount: z.number().int().min(1).default(1),
     notes: z.string().optional(),
     paymentMethod: z.string().optional(),
+    promoCode: z.string().optional(),
+    giftCardCode: z.string().optional(),
+    giftCardAmount: z.union([z.string(), z.number()]).optional(),
     items: z.array(z.object({
       menuItemId: z.string(),
       name: z.string(),
@@ -5811,7 +5822,7 @@ const qrThemeColors = rawColors
         if (!validation.success) {
           return res.status(400).json({
             error: "Invalid order data",
-            details: validation.error.flatten().fieldErrors
+            details: z.flattenError(validation.error).fieldErrors
           });
         }
 
@@ -6068,52 +6079,152 @@ const qrThemeColors = rawColors
           });
         }
 
-        const [order] = await db
-          .insert(orders)
-          .values(orderInsertValues as any)
-          .returning(getOrderColumns(caps));
+        const { order, appliedPromo } = await withTransactionRetry(async (tx) => {
+          const [createdOrder] = await tx
+            .insert(orders)
+            .values(orderInsertValues as any)
+            .returning(getOrderColumns(caps));
 
-        // Create order items
-        for (const item of processedItems) {
-          await db
-            .insert(orderItems)
-            .values({
-              orderId: order.id,
-              ...item,
+          let finalOrder = createdOrder;
+          let promoResult: { applied: boolean; discountMinor?: bigint; name?: string; code?: string | null } = { applied: false };
+
+          if (caps.hasPromotionTables) {
+            const resPromo = await applyOrderPromotionInTx(tx, {
+              restaurantId,
+              orderId: createdOrder.id,
+              promoCode: orderData.promoCode,
+              channel: "qr",
+              items: processedItems.map((i) => ({
+                menuItemId: i.menuItemId,
+                totalPrice: i.totalPrice,
+              })),
+              orderSubtotalMinor: subtotalMinor,
+              maxOrderRedeemableMinor: totalMinor,
+              decimals,
             });
-        }
+            if (resPromo.applied) {
+              promoResult = resPromo;
+              const newTotalMinor = totalMinor > resPromo.discountMinor ? totalMinor - resPromo.discountMinor : BigInt(0);
+              const [discounted] = await tx
+                .update(orders)
+                .set({
+                  discountAmount: fromMinorUnits(resPromo.discountMinor, decimals),
+                  total: fromMinorUnits(newTotalMinor, decimals),
+                  updatedAt: new Date(),
+                })
+                .where(eq(orders.id, createdOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = discounted;
+            }
+          }
 
-        // Create status history
-        await db
-          .insert(orderStatusHistory)
-          .values({
-            orderId: order.id,
-            fromStatus: null,
-            toStatus: "pending",
-            notes: "Order placed via QR code",
-          });
+          // Create order items
+          for (const item of processedItems) {
+            await tx
+              .insert(orderItems)
+              .values({
+                orderId: finalOrder.id,
+                ...item,
+              });
+          }
 
-        if (orderData.paymentMethod) {
-          const effectiveMethod = orderData.paymentMethod === "counter" ? "cash" : orderData.paymentMethod;
-          // Record payment with 'pending' status - must be verified by gateway or cashier
-          const paymentValues: Record<string, any> = {
-            orderId: order.id,
-            restaurantId,
-            ...(caps.hasPaymentCurrency ? { currency: restCurrency } : {}),
-            amount: fromMinorUnits(totalMinor, decimals),
-            method: effectiveMethod,
-            status: "pending",
-            processedAt: null,
-            metadata: {
-              source: "qr_order",
-              notes: effectiveMethod === "cash" ? "Customer selected cash payment at table/counter" : undefined,
+          // Create status history
+          await tx
+            .insert(orderStatusHistory)
+            .values({
+              orderId: finalOrder.id,
+              fromStatus: null,
+              toStatus: "pending",
+              notes: "Order placed via QR code",
+            });
+
+          if (orderData.paymentMethod) {
+            const effectiveMethod = orderData.paymentMethod === "counter" ? "cash" : orderData.paymentMethod;
+            const orderTotalAfterPromoMinor =
+              parseMonetaryInput(finalOrder.total || "0.00", { maxDecimals: decimals, allowNegative: false })
+                .minorUnits ?? BigInt(0);
+            let remainingMinor = orderTotalAfterPromoMinor;
+
+            if (orderData.giftCardCode && caps.hasGiftCardTables) {
+              const reqGcMinor =
+                orderData.giftCardAmount !== undefined && String(orderData.giftCardAmount).trim() !== ""
+                  ? parseMonetaryInput(String(orderData.giftCardAmount), {
+                      maxDecimals: decimals,
+                      allowNegative: false,
+                    }).minorUnits ?? null
+                  : null;
+              const gcRes = await redeemGiftCardInTx(tx, {
+                restaurantId,
+                code: orderData.giftCardCode,
+                orderId: finalOrder.id,
+                orderRemainingMinor: remainingMinor,
+                requestedAmountMinor: reqGcMinor,
+                currency: restCurrency,
+                decimals,
+                channel: "qr",
+                idempotencyKey: `order-gc-${finalOrder.id}`,
+              });
+              remainingMinor =
+                remainingMinor > gcRes.redeemedMinor ? remainingMinor - gcRes.redeemedMinor : BigInt(0);
+              const [paidOrder] = await tx
+                .update(orders)
+                .set({ paidAmount: gcRes.redeemedAmount, updatedAt: new Date() })
+                .where(eq(orders.id, finalOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = paidOrder;
+            }
+
+            if (remainingMinor > BigInt(0)) {
+              const paymentValues: Record<string, any> = {
+                orderId: finalOrder.id,
+                restaurantId,
+                ...(caps.hasPaymentCurrency ? { currency: restCurrency } : {}),
+                amount: fromMinorUnits(remainingMinor, decimals),
+                method: effectiveMethod,
+                status: "pending",
+                processedAt: null,
+                metadata: {
+                  source: "qr_order",
+                  notes: effectiveMethod === "cash" ? "Customer selected cash payment at table/counter" : undefined,
+                  currency: restCurrency,
+                },
+              };
+              await tx
+                .insert(payments)
+                .values(paymentValues as any);
+            }
+          } else if (orderData.giftCardCode && caps.hasGiftCardTables) {
+            const orderTotalAfterPromoMinor =
+              parseMonetaryInput(finalOrder.total || "0.00", { maxDecimals: decimals, allowNegative: false })
+                .minorUnits ?? BigInt(0);
+            const reqGcMinor =
+              orderData.giftCardAmount !== undefined && String(orderData.giftCardAmount).trim() !== ""
+                ? parseMonetaryInput(String(orderData.giftCardAmount), {
+                    maxDecimals: decimals,
+                    allowNegative: false,
+                  }).minorUnits ?? null
+                : null;
+            const gcRes = await redeemGiftCardInTx(tx, {
+              restaurantId,
+              code: orderData.giftCardCode,
+              orderId: finalOrder.id,
+              orderRemainingMinor: orderTotalAfterPromoMinor,
+              requestedAmountMinor: reqGcMinor,
               currency: restCurrency,
-            },
-          };
-          await db
-            .insert(payments)
-            .values(paymentValues as any);
-        }
+              decimals,
+              channel: "qr",
+              idempotencyKey: `order-gc-${finalOrder.id}`,
+            });
+            const [paidOrder] = await tx
+              .update(orders)
+              .set({ paidAmount: gcRes.redeemedAmount, updatedAt: new Date() })
+              .where(eq(orders.id, finalOrder.id))
+              .returning(getOrderColumns(caps));
+            finalOrder = paidOrder;
+          }
+
+          return { order: finalOrder, appliedPromo: promoResult };
+        });
 
         // Update table status to occupied if a table was assigned
         if (finalTableId) {
@@ -6159,9 +6270,16 @@ const qrThemeColors = rawColors
           itemCount: processedItems.length,
           trackingToken,
           ...(qrStockCheck.warnings.length > 0 ? { stockWarnings: qrStockCheck.warnings } : {}),
+          ...(appliedPromo?.applied ? { appliedPromotion: { name: appliedPromo.name, code: appliedPromo.code } } : {}),
           message: "Order placed successfully!",
         });
       } catch (error) {
+        if (error instanceof PromoOrderError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        if (error instanceof GiftCardError) {
+          return res.status(error.status).json({ error: error.message });
+        }
         console.error("Create order error:", error);
         res.status(500).json({ error: "Failed to create order" });
       }
@@ -6746,6 +6864,9 @@ const qrThemeColors = rawColors
           notes,
           items = [],
           redeemPoints,
+          promoCode,
+          giftCardCode,
+          giftCardAmount,
         } = req.body;
 
         // Validate table if provided
@@ -6917,6 +7038,9 @@ const qrThemeColors = rawColors
             .returning(getOrderColumns(caps));
 
           let finalOrder = createdOrder;
+          let existingDiscountMinor = BigInt(0);
+          let currentTotalMinor = totalMinor;
+
           if (parsedRedeemPoints > 0 && linkedCustomerId) {
             const redemption = await redeemPointsForOrder(tx, {
               restaurantId,
@@ -6927,6 +7051,8 @@ const qrThemeColors = rawColors
               decimals,
               userId,
             });
+            existingDiscountMinor = redemption.discountMinor;
+            currentTotalMinor = redemption.finalTotalMinor;
 
             if (caps.hasOrderLoyaltyColumns) {
               const [discountedOrder] = await tx
@@ -6942,6 +7068,71 @@ const qrThemeColors = rawColors
                 .returning(getOrderColumns(caps));
               finalOrder = discountedOrder;
             }
+          }
+
+          if (caps.hasPromotionTables) {
+            const promoRes = await applyOrderPromotionInTx(tx, {
+              restaurantId,
+              orderId: finalOrder.id,
+              promoCode: typeof promoCode === "string" ? promoCode : null,
+              channel: "pos",
+              items: orderItemsData.map((i) => ({
+                menuItemId: i.menuItemId,
+                totalPrice: i.totalPrice,
+              })),
+              orderSubtotalMinor: subtotalMinor,
+              existingDiscountMinor,
+              maxOrderRedeemableMinor: totalMinor,
+              decimals,
+            });
+            if (promoRes.applied) {
+              const combinedDiscountMinor = existingDiscountMinor + promoRes.discountMinor;
+              const finalTotalAfterPromo =
+                currentTotalMinor > promoRes.discountMinor
+                  ? currentTotalMinor - promoRes.discountMinor
+                  : BigInt(0);
+              const [promoOrder] = await tx
+                .update(orders)
+                .set({
+                  discountAmount: fromMinorUnits(combinedDiscountMinor, decimals),
+                  total: fromMinorUnits(finalTotalAfterPromo, decimals),
+                  updatedAt: new Date(),
+                })
+                .where(eq(orders.id, finalOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = promoOrder;
+            }
+          }
+
+          if (typeof giftCardCode === "string" && giftCardCode.trim() && caps.hasGiftCardTables) {
+            const orderRemainingMinor =
+              parseMonetaryInput(finalOrder.total || "0.00", { maxDecimals: decimals, allowNegative: false })
+                .minorUnits ?? BigInt(0);
+            const reqGcMinor =
+              giftCardAmount !== undefined && String(giftCardAmount).trim() !== ""
+                ? parseMonetaryInput(String(giftCardAmount), {
+                    maxDecimals: decimals,
+                    allowNegative: false,
+                  }).minorUnits ?? null
+                : null;
+            const gcRes = await redeemGiftCardInTx(tx, {
+              restaurantId,
+              code: giftCardCode,
+              orderId: finalOrder.id,
+              orderRemainingMinor,
+              requestedAmountMinor: reqGcMinor,
+              currency: restCurrency,
+              decimals,
+              channel: "pos",
+              userId,
+              idempotencyKey: `order-gc-${finalOrder.id}`,
+            });
+            const [paidOrder] = await tx
+              .update(orders)
+              .set({ paidAmount: gcRes.redeemedAmount, updatedAt: new Date() })
+              .where(eq(orders.id, finalOrder.id))
+              .returning(getOrderColumns(caps));
+            finalOrder = paidOrder;
           }
 
           // Create order items
@@ -6996,6 +7187,12 @@ const qrThemeColors = rawColors
           });
         }
         if (error instanceof LoyaltyError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        if (error instanceof PromoOrderError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        if (error instanceof GiftCardError) {
           return res.status(error.status).json({ error: error.message });
         }
         console.error("Create POS order error:", error);
@@ -12833,6 +13030,9 @@ const qrThemeColors = rawColors
   registerReservationRoutes(app, { publicRateLimiter });
   registerStaffSchedulingRoutes(app);
   registerOrganizationRoutes(app);
+  registerPromotionsRoutes(app);
+  registerGiftCardRoutes(app);
+  registerAdvancedBillingRoutes(app);
   registerOnlineOrderingRoutes(app, {
     publicRateLimiter,
     resolvePaymentMethods,

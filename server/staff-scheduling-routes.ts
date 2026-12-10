@@ -521,7 +521,7 @@ export function registerStaffSchedulingRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid shift data",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -749,7 +749,7 @@ export function registerStaffSchedulingRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid PIN or clock action",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -1239,7 +1239,7 @@ export function registerStaffSchedulingRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid time-clock correction",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 

@@ -39,6 +39,8 @@ import {
 import { requireFeature } from "./auth/feature-gating";
 import { getKitchenRoom, getOrderRoom, getTenantRoom } from "./auth/socket-auth";
 import { resolveOrderCustomerLink } from "./crm-routes";
+import { applyOrderPromotionInTx, PromoOrderError } from "./promotions-service";
+import { GiftCardError, redeemGiftCardInTx } from "./gift-cards-service";
 import { validateOrderStockInTx } from "./inventory/controls-and-analytics";
 
 export interface OnlineOrderingConfig {
@@ -410,6 +412,9 @@ const onlineOrderSchema = z.object({
   paymentMethod: z.string().optional(),
   scheduledFor: z.string().optional(),
   notes: z.string().optional(),
+  promoCode: z.string().optional(),
+  giftCardCode: z.string().optional(),
+  giftCardAmount: z.union([z.string(), z.number()]).optional(),
   deliveryAddress: z
     .object({
       street: z.string().optional(),
@@ -589,7 +594,7 @@ export function registerOnlineOrderingRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid online order data",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -759,65 +764,172 @@ export function registerOnlineOrderingRoutes(
           noteParts.push("Online Pickup");
         }
 
-        const [order] = await db
-          .insert(orders)
-          .values({
-            restaurantId,
-            ...(caps.hasOrderCurrency ? { currency: restCurrency } : {}),
-            ...(caps.hasOrderCustomerId ? { customerId: linkedCustomerId } : {}),
-            tableId: null,
-            qrTokenId: null,
-            orderNumber,
-            displayNumber,
-            status: "pending",
-            orderType: orderData.orderType,
-            source: "online",
-            subtotal: fromMinorUnits(subtotalMinor, decimals),
-            taxAmount: fromMinorUnits(taxAmountMinor, decimals),
-            total: fromMinorUnits(deliveryCheck.totalMinor, decimals),
-            paidAmount: "0.00",
-            customerName: linkedCustomerName,
-            customerPhone: linkedCustomerPhone,
-            customerEmail: linkedCustomerEmail,
-            guestCount: 1,
-            estimatedReadyAt,
-            notes: noteParts.length > 0 ? noteParts.join(" | ") : null,
-          } as any)
-          .returning(getOrderColumns(caps));
-
-        for (const item of processedItems) {
-          await db.insert(orderItems).values({
-            orderId: order.id,
-            ...item,
-          } as any);
-        }
-
-        await db.insert(orderStatusHistory).values({
-          orderId: order.id,
-          fromStatus: null,
-          toStatus: "pending",
-          notes: `Online ${orderData.orderType} order placed`,
-        });
-
-        if (orderData.paymentMethod) {
-          const effectiveMethod =
-            orderData.paymentMethod === "counter" ? "cash" : orderData.paymentMethod;
-          await db.insert(payments).values({
-            orderId: order.id,
-            restaurantId,
-            ...(caps.hasPaymentCurrency ? { currency: restCurrency } : {}),
-            amount: fromMinorUnits(deliveryCheck.totalMinor, decimals),
-            method: effectiveMethod,
-            status: "pending",
-            processedAt: null,
-            metadata: {
-              source: "online_order",
+        const { order, appliedPromo } = await withTransactionRetry(async (tx) => {
+          const [createdOrder] = await tx
+            .insert(orders)
+            .values({
+              restaurantId,
+              ...(caps.hasOrderCurrency ? { currency: restCurrency } : {}),
+              ...(caps.hasOrderCustomerId ? { customerId: linkedCustomerId } : {}),
+              tableId: null,
+              qrTokenId: null,
+              orderNumber,
+              displayNumber,
+              status: "pending",
               orderType: orderData.orderType,
-              deliveryFee: deliveryCheck.deliveryFee,
+              source: "online",
+              subtotal: fromMinorUnits(subtotalMinor, decimals),
+              taxAmount: fromMinorUnits(taxAmountMinor, decimals),
+              total: fromMinorUnits(deliveryCheck.totalMinor, decimals),
+              paidAmount: "0.00",
+              customerName: linkedCustomerName,
+              customerPhone: linkedCustomerPhone,
+              customerEmail: linkedCustomerEmail,
+              guestCount: 1,
+              estimatedReadyAt,
+              notes: noteParts.length > 0 ? noteParts.join(" | ") : null,
+            } as any)
+            .returning(getOrderColumns(caps));
+
+          let finalOrder = createdOrder;
+          let promoResult: { applied: boolean; name?: string; code?: string | null } = {
+            applied: false,
+          };
+
+          if (caps.hasPromotionTables) {
+            const resPromo = await applyOrderPromotionInTx(tx, {
+              restaurantId,
+              orderId: createdOrder.id,
+              promoCode: orderData.promoCode,
+              channel: "online",
+              items: processedItems.map((i) => ({
+                menuItemId: i.menuItemId,
+                totalPrice: i.totalPrice,
+              })),
+              orderSubtotalMinor: subtotalMinor,
+              maxOrderRedeemableMinor: deliveryCheck.totalMinor,
+              timezone: restaurant.timezone,
+              decimals,
+            });
+            if (resPromo.applied) {
+              promoResult = resPromo;
+              const newTotalMinor =
+                deliveryCheck.totalMinor > resPromo.discountMinor
+                  ? deliveryCheck.totalMinor - resPromo.discountMinor
+                  : BigInt(0);
+              const [discounted] = await tx
+                .update(orders)
+                .set({
+                  discountAmount: fromMinorUnits(resPromo.discountMinor, decimals),
+                  total: fromMinorUnits(newTotalMinor, decimals),
+                  updatedAt: new Date(),
+                })
+                .where(eq(orders.id, createdOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = discounted;
+            }
+          }
+
+          for (const item of processedItems) {
+            await tx.insert(orderItems).values({
+              orderId: finalOrder.id,
+              ...item,
+            } as any);
+          }
+
+          await tx.insert(orderStatusHistory).values({
+            orderId: finalOrder.id,
+            fromStatus: null,
+            toStatus: "pending",
+            notes: `Online ${orderData.orderType} order placed`,
+          });
+
+          if (orderData.paymentMethod) {
+            const effectiveMethod =
+              orderData.paymentMethod === "counter" ? "cash" : orderData.paymentMethod;
+            const orderTotalAfterPromoMinor =
+              parseMonetaryInput(finalOrder.total || "0.00", { maxDecimals: decimals, allowNegative: false })
+                .minorUnits ?? BigInt(0);
+            let remainingMinor = orderTotalAfterPromoMinor;
+
+            if (orderData.giftCardCode && caps.hasGiftCardTables) {
+              const reqGcMinor =
+                orderData.giftCardAmount !== undefined && String(orderData.giftCardAmount).trim() !== ""
+                  ? parseMonetaryInput(String(orderData.giftCardAmount), {
+                      maxDecimals: decimals,
+                      allowNegative: false,
+                    }).minorUnits ?? null
+                  : null;
+              const gcRes = await redeemGiftCardInTx(tx, {
+                restaurantId,
+                code: orderData.giftCardCode,
+                orderId: finalOrder.id,
+                orderRemainingMinor: remainingMinor,
+                requestedAmountMinor: reqGcMinor,
+                currency: restCurrency,
+                decimals,
+                channel: "online",
+                idempotencyKey: `order-gc-${finalOrder.id}`,
+              });
+              remainingMinor =
+                remainingMinor > gcRes.redeemedMinor ? remainingMinor - gcRes.redeemedMinor : BigInt(0);
+              const [paidOrder] = await tx
+                .update(orders)
+                .set({ paidAmount: gcRes.redeemedAmount, updatedAt: new Date() })
+                .where(eq(orders.id, finalOrder.id))
+                .returning(getOrderColumns(caps));
+              finalOrder = paidOrder;
+            }
+
+            if (remainingMinor > BigInt(0)) {
+              await tx.insert(payments).values({
+                orderId: finalOrder.id,
+                restaurantId,
+                ...(caps.hasPaymentCurrency ? { currency: restCurrency } : {}),
+                amount: fromMinorUnits(remainingMinor, decimals),
+                method: effectiveMethod,
+                status: "pending",
+                processedAt: null,
+                metadata: {
+                  source: "online_order",
+                  orderType: orderData.orderType,
+                  deliveryFee: deliveryCheck.deliveryFee,
+                  currency: restCurrency,
+                },
+              } as any);
+            }
+          } else if (orderData.giftCardCode && caps.hasGiftCardTables) {
+            const orderTotalAfterPromoMinor =
+              parseMonetaryInput(finalOrder.total || "0.00", { maxDecimals: decimals, allowNegative: false })
+                .minorUnits ?? BigInt(0);
+            const reqGcMinor =
+              orderData.giftCardAmount !== undefined && String(orderData.giftCardAmount).trim() !== ""
+                ? parseMonetaryInput(String(orderData.giftCardAmount), {
+                    maxDecimals: decimals,
+                    allowNegative: false,
+                  }).minorUnits ?? null
+                : null;
+            const gcRes = await redeemGiftCardInTx(tx, {
+              restaurantId,
+              code: orderData.giftCardCode,
+              orderId: finalOrder.id,
+              orderRemainingMinor: orderTotalAfterPromoMinor,
+              requestedAmountMinor: reqGcMinor,
               currency: restCurrency,
-            },
-          } as any);
-        }
+              decimals,
+              channel: "online",
+              idempotencyKey: `order-gc-${finalOrder.id}`,
+            });
+            const [paidOrder] = await tx
+              .update(orders)
+              .set({ paidAmount: gcRes.redeemedAmount, updatedAt: new Date() })
+              .where(eq(orders.id, finalOrder.id))
+              .returning(getOrderColumns(caps));
+            finalOrder = paidOrder;
+          }
+
+          return { order: finalOrder, appliedPromo: promoResult };
+        });
 
         const io = req.app.get("io") as SocketIOServer | undefined;
         if (io) {
@@ -843,8 +955,15 @@ export function registerOnlineOrderingRoutes(
           order,
           deliveryFee: deliveryCheck.deliveryFee,
           estimatedReadyAt,
+          ...(appliedPromo?.applied ? { appliedPromotion: { name: appliedPromo.name, code: appliedPromo.code } } : {}),
         });
       } catch (error) {
+        if (error instanceof PromoOrderError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        if (error instanceof GiftCardError) {
+          return res.status(error.status).json({ error: error.message });
+        }
         console.error("Create online order error:", error);
         res.status(500).json({ error: "Failed to place online order" });
       }
@@ -896,7 +1015,7 @@ export function registerOnlineOrderingRoutes(
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid online ordering settings",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 

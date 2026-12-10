@@ -12,6 +12,14 @@ import { createServer } from "http";
 import { registerRoutes } from "./routes";
 
 const app = express();
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
 const httpServer = createServer(app);
 
 app.use(cookieParser());
@@ -32,7 +40,11 @@ function ensureInitialized(): Promise<void> {
       await registerRoutes(httpServer, app);
       app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
         const status = err.status || err.statusCode || 500;
-        const message = err.message || "Internal Server Error";
+        const message =
+          status >= 500 && process.env.NODE_ENV === "production"
+            ? "Internal Server Error"
+            : err.message || "Internal Server Error";
+        console.error("[vercel-handler] Unhandled error:", err);
         if (!res.headersSent) {
           res.status(status).json({ message });
         }

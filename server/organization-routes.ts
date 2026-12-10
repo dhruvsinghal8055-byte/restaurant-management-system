@@ -568,7 +568,7 @@ export function registerOrganizationRoutes(app: Express): void {
       if (!parsed.success) {
         return res.status(400).json({
           error: "Invalid organization data",
-          details: parsed.error.flatten().fieldErrors,
+          details: z.flattenError(parsed.error).fieldErrors,
         });
       }
 
@@ -1190,7 +1190,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid member invitation payload",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 
@@ -1514,7 +1514,7 @@ export function registerOrganizationRoutes(app: Express): void {
         if (!parsed.success) {
           return res.status(400).json({
             error: "Invalid organization settings",
-            details: parsed.error.flatten().fieldErrors,
+            details: z.flattenError(parsed.error).fieldErrors,
           });
         }
 

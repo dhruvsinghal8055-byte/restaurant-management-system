@@ -466,7 +466,17 @@ export default function TablesManager() {
                   <FormItem>
                     <FormLabel>Capacity</FormLabel>
                     <FormControl>
-                      <Input type="number" min="1" data-testid="input-table-capacity" {...field} />
+                      <Input
+                        type="number"
+                        min="1"
+                        data-testid="input-table-capacity"
+                        {...field}
+                        value={
+                          field.value === undefined || field.value === null
+                            ? ""
+                            : String(field.value)
+                        }
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
