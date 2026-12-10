@@ -44,7 +44,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!accessToken || !user?.restaurantId) return;
 
-    const socket = io(window.location.origin, {
+    const socketUrl = import.meta.env.VITE_SOCKET_URL as string | undefined;
+    const isVercelHost =
+      typeof window !== "undefined" && window.location.hostname.endsWith(".vercel.app");
+    if (isVercelHost && !socketUrl) {
+      return;
+    }
+
+    const socket = io(socketUrl || window.location.origin, {
       auth: { token: accessToken },
       transports: ["websocket", "polling"],
     });

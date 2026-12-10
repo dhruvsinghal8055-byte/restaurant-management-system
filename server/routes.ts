@@ -4264,18 +4264,45 @@ export async function registerRoutes(
     async (req, res) => {
       try {
         const { restaurantId } = req.params;
+        const caps = await getSchemaCapabilities();
 
-        const tableList = await db
-          .select({
-            table: diningTables,
-            serverFirstName: users.firstName,
-            serverLastName: users.lastName,
-            serverEmail: users.email,
-          })
-          .from(diningTables)
-          .leftJoin(users, eq(diningTables.assignedServerId, users.id))
-          .where(eq(diningTables.restaurantId, restaurantId))
-          .orderBy(diningTables.number);
+        const tableList = caps.hasWaiterTableColumns
+          ? await db
+              .select({
+                table: diningTables,
+                serverFirstName: users.firstName,
+                serverLastName: users.lastName,
+                serverEmail: users.email,
+              })
+              .from(diningTables)
+              .leftJoin(users, eq(diningTables.assignedServerId, users.id))
+              .where(eq(diningTables.restaurantId, restaurantId))
+              .orderBy(diningTables.number)
+          : (
+              await db
+                .select({
+                  id: diningTables.id,
+                  restaurantId: diningTables.restaurantId,
+                  number: diningTables.number,
+                  name: diningTables.name,
+                  capacity: diningTables.capacity,
+                  section: diningTables.section,
+                  status: diningTables.status,
+                  isActive: diningTables.isActive,
+                  positionX: diningTables.positionX,
+                  positionY: diningTables.positionY,
+                  createdAt: diningTables.createdAt,
+                  updatedAt: diningTables.updatedAt,
+                })
+                .from(diningTables)
+                .where(eq(diningTables.restaurantId, restaurantId))
+                .orderBy(diningTables.number)
+            ).map((row) => ({
+              table: { ...row, assignedServerId: null },
+              serverFirstName: null,
+              serverLastName: null,
+              serverEmail: null,
+            }));
 
         // Get active QR tokens for all tables
         const activeTokens = await db
