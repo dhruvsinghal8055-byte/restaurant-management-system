@@ -74,7 +74,7 @@
   - **Vercel** remains the development, testing, and preview platform.
   - **Cloudflare migration** is deferred until production launch.
 - **Hardening & Known Vercel Serverless Limitations**:
-  - Applied `trust proxy`, `x-powered-by` removal, security headers, production auth-log redaction, safe error handling, PostgreSQL pool error handling, `/uploads` `nosniff`, and `CORS_ORIGIN` support.
+  - Applied `trust proxy`, `x-powered-by` removal, security headers, production auth-log redaction, safe error handling, PostgreSQL pool error handling, `/uploads` `nosniff`, `CORS_ORIGIN` support, and `PAYMENT_CREDENTIALS_KEY` fallback in `credentials-crypto.ts`.
   - **Vercel Limitations**:
     1. **Ephemeral File Uploads**: `/api/upload` uses `os.tmpdir()/uploads` on Vercel serverless (ephemeral per lambda instance; production requires persistent object storage such as R2/S3).
     2. **Socket.IO Real-Time Support**: Long-lived WebSocket connections in `server/routes.ts` are not natively supported on Vercel serverless functions alone.

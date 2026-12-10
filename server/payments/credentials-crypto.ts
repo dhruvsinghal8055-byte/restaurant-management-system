@@ -20,13 +20,14 @@ export function resolveCredentialEncryptionKey(): Buffer {
   const raw = (
     process.env.PAYMENT_CREDENTIALS_ENCRYPTION_KEY ||
     process.env.CREDENTIALS_ENCRYPTION_KEY ||
+    process.env.PAYMENT_CREDENTIALS_KEY ||
     ""
   ).trim();
 
   if (!raw) {
     if (process.env.NODE_ENV === "production") {
       throw new Error(
-        "PAYMENT_CREDENTIALS_ENCRYPTION_KEY or CREDENTIALS_ENCRYPTION_KEY environment variable is required in production"
+        "PAYMENT_CREDENTIALS_ENCRYPTION_KEY, CREDENTIALS_ENCRYPTION_KEY, or PAYMENT_CREDENTIALS_KEY environment variable is required in production"
       );
     }
     return crypto.createHash("sha256").update(DEV_ONLY_CRED_KEY_SEED).digest();
