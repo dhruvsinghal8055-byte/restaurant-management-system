@@ -234,6 +234,7 @@ function RecipeBuilderTab({ restaurantId }: { restaurantId: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Menu & Inventory" }, { label: "Recipe Costing" }]}
         title={<span data-testid="text-page-title">Recipe Costing</span>}
         description="Link inventory ingredients to menu items to track food costs and margins"
         actions={

@@ -3,6 +3,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -331,15 +333,15 @@ export default function RestaurantDetailPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "active":
-        return <Badge className="bg-green-500/10 text-green-600 dark:text-green-400">Active</Badge>;
+        return <StatusBadge tone="success">Active</StatusBadge>;
       case "suspended":
-        return <Badge variant="destructive">Suspended (Manual)</Badge>;
+        return <StatusBadge tone="danger">Suspended (Manual)</StatusBadge>;
       case "expired":
-        return <Badge className="bg-orange-500/10 text-orange-600 dark:text-orange-400">Expired</Badge>;
+        return <StatusBadge tone="warning">Expired</StatusBadge>;
       case "inactive":
-        return <Badge variant="secondary">Inactive</Badge>;
+        return <StatusBadge tone="neutral">Inactive</StatusBadge>;
       default:
-        return <Badge variant="outline">{status}</Badge>;
+        return <StatusBadge tone="neutral">{status}</StatusBadge>;
     }
   };
 
@@ -375,22 +377,24 @@ export default function RestaurantDetailPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-4">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <Link href="/admin/restaurants">
-            <Button variant="ghost" size="icon" data-testid="button-back">
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-          </Link>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight truncate" data-testid="text-restaurant-name">
-                {restaurant.name}
-              </h1>
-              {getStatusBadge(restaurant.status)}
-            </div>
-            <p className="text-sm text-muted-foreground">/{restaurant.slug}</p>
-          </div>
-        </div>
+        <PageHeader
+          breadcrumbs={[
+            { label: "Platform Admin", href: "/admin" },
+            { label: "Restaurants", href: "/admin/restaurants" },
+            { label: restaurant.name },
+          ]}
+          title={<span data-testid="text-restaurant-name">{restaurant.name}</span>}
+          badge={getStatusBadge(restaurant.status)}
+          description={`/${restaurant.slug}`}
+          actions={
+            <Link href="/admin/restaurants">
+              <Button variant="outline" size="sm" data-testid="button-back">
+                <ArrowLeft className="h-4 w-4" />
+                All Restaurants
+              </Button>
+            </Link>
+          }
+        />
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl border bg-card px-3.5 py-2.5">

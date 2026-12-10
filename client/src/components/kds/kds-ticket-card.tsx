@@ -171,7 +171,7 @@ export function KdsTicketCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end min-w-0">
             {metrics.priority === "rush" && (
               <StatusBadge tone="danger" className="text-[10px] font-bold uppercase px-1.5 py-0.5">
                 <Zap className="h-3 w-3" />
@@ -419,7 +419,7 @@ export function KdsTicketCard({
           <div className="pt-1">
             {order.status === "confirmed" && (
               <Button
-                className="w-full"
+                className="w-full min-h-11"
                 size="lg"
                 onClick={() => onUpdateStatus(order.id, "preparing")}
                 disabled={isUpdatingOrder}
@@ -438,7 +438,7 @@ export function KdsTicketCard({
 
             {order.status === "preparing" && (
               <Button
-                className="w-full bg-status-success hover:bg-status-success/90 text-white border-transparent"
+                className="w-full min-h-11 bg-status-success hover:bg-status-success/90 text-white border-transparent"
                 size="lg"
                 onClick={() => onUpdateStatus(order.id, "ready")}
                 disabled={isUpdatingOrder}
@@ -459,19 +459,19 @@ export function KdsTicketCard({
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"
-                  size="sm"
+                  className="min-h-11"
                   onClick={() =>
                     onUpdateStatus(order.id, "preparing", "Recalled from KDS")
                   }
                   disabled={isUpdatingOrder}
                   data-testid={`button-recall-${order.id}`}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw className="h-4 w-4" />
                   Recall
                 </Button>
                 <Button
                   variant="secondary"
-                  size="sm"
+                  className="min-h-11"
                   onClick={() =>
                     onRunnerHandoff
                       ? onRunnerHandoff(order.id)

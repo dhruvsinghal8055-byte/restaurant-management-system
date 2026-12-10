@@ -374,6 +374,7 @@ export default function CustomersManager() {
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-[1400px] mx-auto">
       <PageHeader
+        breadcrumbs={[{ label: "Team & Guests" }, { label: "Customers" }]}
         title={<span data-testid="text-page-title">Customers</span>}
         description="Manage guest profiles, visit history, and completed-order lifetime spend"
         actions={

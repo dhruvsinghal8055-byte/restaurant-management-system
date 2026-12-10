@@ -446,12 +446,13 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "System" }, { label: "Settings" }]}
         title={<span data-testid="text-page-title">Settings</span>}
         description="Configure restaurant profile, payment gateways, QR branding, and floor operations"
       />
 
       <Tabs defaultValue="general" className="space-y-6">
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto justify-start flex-nowrap h-auto p-1">
           <TabsTrigger value="general" data-testid="tab-settings-general">
             <Store className="mr-2 h-4 w-4" />
             General

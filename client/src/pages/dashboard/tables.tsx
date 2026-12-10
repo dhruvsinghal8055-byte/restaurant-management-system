@@ -5,6 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
+import { StatusBadge, StatusDot } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -265,13 +267,13 @@ export default function TablesManager() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "available":
-        return <Badge className="bg-green-500/10 text-green-600 dark:text-green-400">Available</Badge>;
+        return <StatusBadge tone="success">Available</StatusBadge>;
       case "occupied":
-        return <Badge className="bg-orange-500/10 text-orange-600 dark:text-orange-400">Occupied</Badge>;
+        return <StatusBadge tone="warning">Occupied</StatusBadge>;
       case "reserved":
-        return <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400">Reserved</Badge>;
+        return <StatusBadge tone="info">Reserved</StatusBadge>;
       default:
-        return <Badge variant="outline">{status}</Badge>;
+        return <StatusBadge tone="neutral">{status}</StatusBadge>;
     }
   };
 
@@ -293,35 +295,36 @@ export default function TablesManager() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold" data-testid="text-page-title">Tables Manager</h1>
-          <p className="text-muted-foreground">{qrEnabled ? "Manage your tables and QR codes" : "Manage your restaurant tables"}</p>
-        </div>
-        <Button onClick={() => setDialogOpen(true)} data-testid="button-add-table">
-          <Plus className="mr-2 h-4 w-4" />
-          Add Table
-        </Button>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Operations" }, { label: qrEnabled ? "Tables & QR" : "Tables" }]}
+        title={<span data-testid="text-page-title">Tables Manager</span>}
+        description={qrEnabled ? "Manage your dining tables, server assignments, and QR ordering codes" : "Manage your restaurant tables and server assignments"}
+        actions={
+          <Button onClick={() => setDialogOpen(true)} data-testid="button-add-table">
+            <Plus className="h-4 w-4" />
+            Add Table
+          </Button>
+        }
+      />
 
       {tables && tables.length > 0 && (
-        <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-3" data-testid="status-legend">
-          <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-            <Grid3X3 className="h-4 w-4" />
-            <span>{tableCounts.total} Tables</span>
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-2xs" data-testid="status-legend">
+          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Grid3X3 className="h-4 w-4 text-primary" />
+            <span className="tabular-nums">{tableCounts.total} Tables</span>
           </div>
           <div className="h-4 w-px bg-border" />
-          <div className="flex items-center gap-1.5" data-testid="status-available-count">
-            <span className="h-2.5 w-2.5 rounded-full bg-green-500" />
-            <span className="text-sm">Available ({tableCounts.available})</span>
+          <div className="flex items-center gap-2 text-sm" data-testid="status-available-count">
+            <StatusDot tone="success" />
+            <span className="text-muted-foreground">Available (<span className="font-medium text-foreground tabular-nums">{tableCounts.available}</span>)</span>
           </div>
-          <div className="flex items-center gap-1.5" data-testid="status-occupied-count">
-            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
-            <span className="text-sm">Occupied ({tableCounts.occupied})</span>
+          <div className="flex items-center gap-2 text-sm" data-testid="status-occupied-count">
+            <StatusDot tone="warning" />
+            <span className="text-muted-foreground">Occupied (<span className="font-medium text-foreground tabular-nums">{tableCounts.occupied}</span>)</span>
           </div>
-          <div className="flex items-center gap-1.5" data-testid="status-reserved-count">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-            <span className="text-sm">Reserved ({tableCounts.reserved})</span>
+          <div className="flex items-center gap-2 text-sm" data-testid="status-reserved-count">
+            <StatusDot tone="info" />
+            <span className="text-muted-foreground">Reserved (<span className="font-medium text-foreground tabular-nums">{tableCounts.reserved}</span>)</span>
           </div>
         </div>
       )}

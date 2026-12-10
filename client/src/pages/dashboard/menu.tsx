@@ -614,6 +614,7 @@ export default function MenuManager() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Menu & Inventory" }, { label: "Menu" }]}
         title={<span data-testid="text-page-title">Menu & Modifiers</span>}
         description="Organize categories, toggle item availability, and manage modifier groups"
         badge={

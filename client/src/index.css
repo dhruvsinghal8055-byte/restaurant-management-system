@@ -4,39 +4,39 @@
 
 /* LIGHT MODE */
 :root {
-  --button-outline: rgba(15, 23, 42, .10);
-  --badge-outline: rgba(15, 23, 42, .08);
+  --button-outline: rgba(15, 23, 42, .11);
+  --badge-outline: rgba(15, 23, 42, .09);
   --opaque-button-border-intensity: -8;
   --elevate-1: rgba(15, 23, 42, .03);
   --elevate-2: rgba(15, 23, 42, .07);
-  --background: 210 20% 98%;
+  --background: 210 25% 98%;
   --foreground: 222 47% 11%;
-  --border: 220 13% 90%;
+  --border: 220 14% 89%;
   --card: 0 0% 100%;
   --card-foreground: 222 47% 11%;
-  --card-border: 220 13% 91%;
-  --sidebar: 220 18% 97%;
+  --card-border: 220 14% 90%;
+  --sidebar: 220 20% 97%;
   --sidebar-foreground: 222 47% 11%;
-  --sidebar-border: 220 13% 90%;
+  --sidebar-border: 220 14% 89%;
   --sidebar-primary: 20 90% 48%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 220 14% 92%;
+  --sidebar-accent: 220 16% 93%;
   --sidebar-accent-foreground: 222 47% 11%;
   --sidebar-ring: 20 90% 48%;
   --popover: 0 0% 100%;
   --popover-foreground: 222 47% 11%;
-  --popover-border: 220 13% 89%;
+  --popover-border: 220 14% 88%;
   --primary: 20 90% 48%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 220 14% 94%;
+  --secondary: 220 15% 94%;
   --secondary-foreground: 222 47% 11%;
-  --muted: 220 14% 94%;
-  --muted-foreground: 215 16% 45%;
-  --accent: 20 40% 95%;
+  --muted: 220 15% 94%;
+  --muted-foreground: 215 16% 44%;
+  --accent: 20 45% 95%;
   --accent-foreground: 20 85% 32%;
   --destructive: 0 78% 48%;
   --destructive-foreground: 0 0% 100%;
-  --input: 220 13% 84%;
+  --input: 220 14% 84%;
   --ring: 20 90% 48%;
 
   /* Semantic Status Tokens */
@@ -196,8 +196,14 @@
     @apply border-border;
   }
 
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    @apply font-sans antialiased bg-background text-foreground;
+    @apply font-sans antialiased bg-background text-foreground selection:bg-primary/15 selection:text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 

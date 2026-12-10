@@ -474,6 +474,7 @@ export default function OrganizationDashboard() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Growth & Enterprise" }, { label: "Organization" }]}
         title="Multi-Location & Organization Admin"
         description="Cross-location performance rollup, member roles, location assignment, and brand settings."
         actions={
@@ -563,7 +564,7 @@ export default function OrganizationDashboard() {
         </Card>
       ) : (
         <Tabs defaultValue="performance" className="space-y-4">
-          <TabsList>
+          <TabsList className="max-w-full overflow-x-auto justify-start flex-nowrap h-auto p-1">
             <TabsTrigger value="performance" data-testid="tab-org-performance">
               Performance
             </TabsTrigger>

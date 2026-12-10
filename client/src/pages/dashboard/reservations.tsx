@@ -363,6 +363,7 @@ export default function ReservationsPage() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Operations" }, { label: "Reservations" }]}
         title="Reservations & Waitlist"
         description="Manage table bookings, dry-run guest reminders, waitlist queue, and floor-plan seating."
         actions={

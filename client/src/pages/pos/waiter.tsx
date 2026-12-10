@@ -9,6 +9,7 @@ import { parseMonetaryInput } from "@shared/math";
 import { queryClient } from "@/lib/queryClient";
 import { hasPermission } from "@/components/protected-route";
 import { PageHeader } from "@/components/page-header";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SplitBillingDialog } from "@/components/split-billing-dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -487,12 +488,13 @@ export default function WaiterDashboard() {
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
       <PageHeader
+        breadcrumbs={[{ label: "POS" }, { label: "Waiter" }]}
         title={<span data-testid="text-page-title">Waiter & Floor Operations</span>}
         description="Manage assigned tables, respond to guest service calls, serve ready dishes, and release cleared tables"
         actions={
           canCreateOrders ? (
             <Link href="/pos/orders?new=true&type=dine_in">
-              <Button data-testid="button-waiter-new-order">
+              <Button className="min-h-11 px-5" data-testid="button-waiter-new-order">
                 <Plus className="h-4 w-4" />
                 New Order
               </Button>
@@ -503,50 +505,30 @@ export default function WaiterDashboard() {
 
       {/* Waiter Activity & Performance KPIs */}
       <div className="grid gap-3.5 grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-1.5 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-xs font-medium text-muted-foreground">Ready to Serve</CardTitle>
-            <Bell className="h-4 w-4 text-status-success" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums text-status-success" data-testid="metric-ready-count">
-              {waiterMetrics.readyCount}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1.5 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-xs font-medium text-muted-foreground">Active Tables</CardTitle>
-            <Users className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums" data-testid="metric-active-tables">
-              {waiterMetrics.activeTablesCount}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1.5 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-xs font-medium text-muted-foreground">My Orders Today</CardTitle>
-            <ClipboardList className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums" data-testid="metric-my-orders">
-              {waiterMetrics.myOrdersTodayCount}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-1.5 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-xs font-medium text-muted-foreground">My Sales Today</CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums" data-testid="metric-my-sales">
-              {formatPrice(waiterMetrics.mySalesToday, currency)}
-            </p>
-          </CardContent>
-        </Card>
+        <KpiCard
+          title="Ready to Serve"
+          value={<span data-testid="metric-ready-count">{waiterMetrics.readyCount}</span>}
+          icon={Bell}
+          tone="success"
+        />
+        <KpiCard
+          title="Active Tables"
+          value={<span data-testid="metric-active-tables">{waiterMetrics.activeTablesCount}</span>}
+          icon={Users}
+          tone="primary"
+        />
+        <KpiCard
+          title="My Orders Today"
+          value={<span data-testid="metric-my-orders">{waiterMetrics.myOrdersTodayCount}</span>}
+          icon={ClipboardList}
+          tone="default"
+        />
+        <KpiCard
+          title="My Sales Today"
+          value={<span data-testid="metric-my-sales">{formatPrice(waiterMetrics.mySalesToday, currency)}</span>}
+          icon={TrendingUp}
+          tone="info"
+        />
       </div>
 
       {/* Guest & Floor Service Requests Queue */}

@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { PageHeader } from "@/components/page-header";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PurchasingTabs, type ReorderPrefillRequest, type SupplierRecord } from "@/components/inventory/purchasing-tabs";
 import { WasteTab } from "@/components/inventory/waste-tab";
@@ -442,6 +443,7 @@ export default function InventoryPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Menu & Inventory" }, { label: "Inventory" }]}
         title={<span data-testid="text-page-title">Inventory & Purchasing</span>}
         description="Track stock levels, manage suppliers & POs, log waste, and reconcile stocktakes"
         actions={
@@ -452,11 +454,11 @@ export default function InventoryPage() {
                 Recipe Costing
               </Button>
             </Link>
-            <Button variant="outline" onClick={() => setTxDialogOpen(true)}>
+            <Button variant="outline" size="sm" onClick={() => setTxDialogOpen(true)}>
               <ArrowUpCircle className="h-4 w-4" />
               Log Transaction
             </Button>
-            <Button onClick={() => { setEditingItem(null); itemForm.reset(); setItemDialogOpen(true); }}>
+            <Button size="sm" onClick={() => { setEditingItem(null); itemForm.reset(); setItemDialogOpen(true); }}>
               <Plus className="h-4 w-4" />
               Add Item
             </Button>
@@ -466,42 +468,30 @@ export default function InventoryPage() {
 
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Items</CardTitle>
-            <Package className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums">{summary?.totalItems ?? "—"}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Low Stock</CardTitle>
-            <TrendingDown className="h-4 w-4 text-status-warning" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums text-status-warning">{summary?.lowStockCount ?? "—"}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Active Alerts</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-status-danger" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums text-status-danger">{summary?.activeAlertsCount ?? "—"}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Stock Value</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl font-bold tabular-nums">{formatPrice(summary?.totalStockValue ?? "0.00", user?.currency || DEFAULT_CURRENCY_CODE)}</p>
-          </CardContent>
-        </Card>
+        <KpiCard
+          title="Total Items"
+          value={summary?.totalItems ?? "—"}
+          icon={Package}
+          tone="default"
+        />
+        <KpiCard
+          title="Low Stock"
+          value={summary?.lowStockCount ?? "—"}
+          icon={TrendingDown}
+          tone="warning"
+        />
+        <KpiCard
+          title="Active Alerts"
+          value={summary?.activeAlertsCount ?? "—"}
+          icon={AlertTriangle}
+          tone="danger"
+        />
+        <KpiCard
+          title="Stock Value"
+          value={formatPrice(summary?.totalStockValue ?? "0.00", user?.currency || DEFAULT_CURRENCY_CODE)}
+          icon={DollarSign}
+          tone="success"
+        />
       </div>
 
       {/* Grouped Navigation + Tabs */}

@@ -123,7 +123,7 @@ export function POSMenuGrid({
             <button
               type="button"
               onClick={() => setSelectedCategoryId("all")}
-              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex w-full min-h-11 items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                 selectedCategoryId === "all"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-foreground/80 hover:bg-muted"
@@ -148,7 +148,7 @@ export function POSMenuGrid({
                   type="button"
                   key={cat.id}
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex w-full min-h-11 items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                     active
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-foreground/80 hover:bg-muted"
@@ -181,7 +181,7 @@ export function POSMenuGrid({
               placeholder="Search menu items..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-9 h-10 rounded-lg bg-muted/40"
+              className="pl-9 pr-9 h-11 rounded-lg bg-muted/40"
               data-testid="input-pos-menu-search"
             />
             {searchQuery && (
@@ -202,7 +202,7 @@ export function POSMenuGrid({
               type="button"
               size="sm"
               variant={selectedCategoryId === "all" ? "default" : "outline"}
-              className="h-8 shrink-0 rounded-full px-3 text-xs"
+              className="min-h-10 shrink-0 rounded-full px-3.5 text-xs"
               onClick={() => setSelectedCategoryId("all")}
             >
               All ({availableItems.length})
@@ -213,7 +213,7 @@ export function POSMenuGrid({
                 key={cat.id}
                 size="sm"
                 variant={selectedCategoryId === cat.id ? "default" : "outline"}
-                className="h-8 shrink-0 rounded-full px-3 text-xs"
+                className="min-h-10 shrink-0 rounded-full px-3.5 text-xs"
                 onClick={() => setSelectedCategoryId(cat.id)}
               >
                 {cat.name} ({categoryCounts.get(cat.id) || 0})

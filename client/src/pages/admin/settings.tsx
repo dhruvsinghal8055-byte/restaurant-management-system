@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -109,10 +110,11 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold" data-testid="text-page-title">Settings</h1>
-        <p className="text-muted-foreground">Manage your super admin account</p>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Platform Admin", href: "/admin" }, { label: "Settings" }]}
+        title={<span data-testid="text-page-title">Settings</span>}
+        description="Manage your super admin account profile and security credentials"
+      />
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* Profile Card */}

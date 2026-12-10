@@ -108,6 +108,7 @@ export default function AdminDashboardHome() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Platform Admin" }, { label: "Overview" }]}
         title="Platform Overview"
         description={`Welcome back, ${user?.firstName}. Monitor tenant health, subscriptions, and platform activity.`}
         actions={

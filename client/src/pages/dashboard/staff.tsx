@@ -304,6 +304,7 @@ export default function StaffManager() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Team & Guests" }, { label: "Staff" }]}
         title={<span data-testid="text-page-title">Staff Directory</span>}
         description="Manage team members, roles, and access permissions"
         badge={

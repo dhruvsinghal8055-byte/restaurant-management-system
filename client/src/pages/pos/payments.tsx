@@ -6,6 +6,7 @@ import { getCurrencySymbol } from "@/lib/currency";
 import { getCurrencyMinorUnitDecimals } from "@shared/currency";
 import { parseMonetaryInput, fromMinorUnits } from "@shared/math";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -250,23 +251,24 @@ export default function PaymentsPage() {
   };
 
   return (
-    <div className="h-full flex flex-col p-6">
-      <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold" data-testid="text-page-title">Payments</h1>
-          <p className="text-muted-foreground">Process payments for orders</p>
-        </div>
-        {hasAnyMethod && (
-          <div className="flex items-center gap-2">
+    <div className="h-full flex flex-col p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+      <PageHeader
+        breadcrumbs={[{ label: "POS" }, { label: "Payments" }]}
+        title={<span data-testid="text-page-title">Payments & Settlement</span>}
+        description="Process counter, card, split-tender, and gift-card settlements"
+        actions={
+          hasAnyMethod ? (
+            <div className="flex items-center gap-2 flex-wrap">
             {availableMethods.map((m) => (
               <Badge key={m.id} variant="outline" className="no-default-active-elevate" data-testid={`badge-method-${m.id}`}>
                 {m.icon === "cash" ? <Banknote className="mr-1 h-3 w-3" /> : <CreditCard className="mr-1 h-3 w-3" />}
                 {m.label}
               </Badge>
             ))}
-          </div>
-        )}
-      </div>
+              </div>
+            ) : undefined
+          }
+        />
 
       {!hasAnyMethod && (
         <Card className="mb-6" data-testid="card-no-methods">

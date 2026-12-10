@@ -56,15 +56,15 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-background">
-      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b bg-background/90 backdrop-blur-md px-3 sm:px-5">
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-border/80 bg-background/90 backdrop-blur-md px-3 sm:px-5">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {isAdminOrManager && (
             <Link href={backUrl}>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-10 w-10 shrink-0 rounded-lg"
                 title="Back to Dashboard"
                 data-testid="button-back-dashboard"
               >
@@ -73,18 +73,18 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
             </Link>
           )}
           <Link href={visibleNavItems[0]?.url || "/pos/orders"}>
-            <div className="flex items-center gap-2 min-w-0 cursor-pointer">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary shadow-xs">
+            <div className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary/85 shadow-xs ring-1 ring-primary/20">
                 <Utensils className="h-4 w-4 text-primary-foreground" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 hidden lg:block max-w-[180px]">
                 <p className="font-semibold text-sm leading-tight truncate">
                   {user?.restaurantName || "POS Terminal"}
                 </p>
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <StatusDot tone={isConnected ? "success" : "warning"} pulse={isConnected} />
-                  <span className="hidden xs:inline">
-                    {isConnected ? "Live" : "Offline"}
+                  <span>
+                    {isConnected ? "Live Sync" : "Offline"}
                   </span>
                 </div>
               </div>
@@ -92,10 +92,10 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
 
-        {/* Desktop / Tablet Segmented Navigation */}
+        {/* Desktop / Tablet Touch-Friendly Segmented Navigation */}
         <nav
           aria-label="POS Navigation"
-          className="hidden md:flex items-center gap-1 rounded-lg bg-muted/70 p-1 border border-border/60"
+          className="hidden md:flex items-center gap-1 rounded-xl bg-muted/70 p-1 border border-border/60"
         >
           {visibleNavItems.map((item) => {
             const active = isItemActive(item.url);
@@ -106,8 +106,8 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
                   size="sm"
                   className={
                     active
-                      ? "h-8 rounded-md px-3 shadow-xs"
-                      : "h-8 rounded-md px-3 text-muted-foreground hover:text-foreground"
+                      ? "min-h-10 rounded-lg px-2.5 lg:px-3.5 text-sm font-semibold shadow-xs"
+                      : "min-h-10 rounded-lg px-2.5 lg:px-3.5 text-sm text-muted-foreground hover:text-foreground"
                   }
                   data-testid={`nav-${item.title.toLowerCase()}`}
                 >
@@ -134,6 +134,7 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
           <Button
             variant="ghost"
             size="icon"
+            className="h-10 w-10 rounded-lg"
             onClick={logout}
             title="Logout"
             data-testid="button-logout"
@@ -143,29 +144,29 @@ export function POSLayout({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="flex-1 overflow-auto pb-16 md:pb-0">{children}</main>
+      <main className="flex-1 overflow-auto pb-20 md:pb-0">{children}</main>
 
-      {/* Mobile / Small Tablet Bottom Navigation */}
+      {/* Mobile / Small Tablet Bottom Navigation (Touch-Friendly >= 44px) */}
       {visibleNavItems.length > 1 && (
         <nav
           aria-label="Mobile POS Navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t bg-background/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 flex items-center justify-around gap-1 border-t border-border/80 bg-background/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
         >
           {visibleNavItems.map((item) => {
             const active = isItemActive(item.url);
             return (
-              <Link key={item.url} href={item.url} className="flex-1">
+              <Link key={item.url} href={item.url} className="flex-1 min-w-0">
                 <button
                   type="button"
-                  className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
+                  className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-medium transition-colors ${
                     active
-                      ? "bg-primary/10 text-primary font-semibold"
+                      ? "bg-primary/12 text-primary font-semibold"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                   data-testid={`mobile-nav-${item.title.toLowerCase()}`}
                 >
-                  <item.icon className="h-4 w-4" />
-                  <span>{item.title}</span>
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate max-w-full">{item.title}</span>
                 </button>
               </Link>
             );

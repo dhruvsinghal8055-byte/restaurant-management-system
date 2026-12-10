@@ -165,11 +165,12 @@ export default function POSHome() {
   return (
     <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto">
       <PageHeader
+        breadcrumbs={[{ label: "POS" }, { label: "Floor & Tables" }]}
         title="Floor & Tables"
         description="Tap any table to start an order, add items, or settle the bill"
         actions={
           <Link href="/pos/orders?new=true&type=takeaway">
-            <Button data-testid="button-quick-new-order">
+            <Button className="min-h-11 px-5" data-testid="button-quick-new-order">
               <Plus className="h-4 w-4" />
               New Takeaway / Counter
             </Button>
@@ -192,7 +193,7 @@ export default function POSHome() {
               key={tab.key}
               variant={statusFilter === tab.key ? "default" : "ghost"}
               size="sm"
-              className="h-8 rounded-lg"
+              className="min-h-11 rounded-lg px-3.5"
               onClick={() => setStatusFilter(tab.key)}
               data-testid={`filter-tables-${tab.key}`}
             >

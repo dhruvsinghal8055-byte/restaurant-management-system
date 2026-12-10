@@ -179,7 +179,7 @@ export default function OrderStatusPage({ orderId }: { orderId: string }) {
   const isPaid = balanceDue <= 0.001;
 
   return (
-    <div className="min-h-screen bg-background pb-24">
+    <div className="min-h-screen bg-gradient-to-b from-muted/35 to-background pb-24">
       <div className="max-w-md mx-auto px-4 py-6 space-y-5">
         {/* Status Hero Card */}
         <Card className={`overflow-hidden ${isCancelledOrder ? "border-destructive/40" : "border-primary/20"}`}>

@@ -6,6 +6,8 @@ import { getCurrencySymbol } from "@/lib/currency";
 import { getCurrencyMinorUnitDecimals } from "@shared/currency";
 import { parseMonetaryInput, fromMinorUnits } from "@shared/math";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -270,80 +272,58 @@ export default function ManagerPaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-3xl font-semibold" data-testid="text-manager-payments-title">
-            Collections & Payments
-          </h1>
-          <p className="text-muted-foreground">
-            Operational cash collection, outstanding balances, and transaction history
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        breadcrumbs={[{ label: "Operations" }, { label: "Payments" }]}
+        title={<span data-testid="text-manager-payments-title">Collections & Payments</span>}
+        description="Operational cash collection, outstanding balances, and transaction history"
+        actions={
           <Button asChild variant="outline" size="sm" data-testid="button-open-pos">
             <Link href="/pos/orders">
-              <ClipboardList className="mr-2 h-4 w-4" />
+              <ClipboardList className="h-4 w-4" />
               Open POS
             </Link>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* KPI Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card data-testid="card-pending-collections">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Pending Collections</CardTitle>
-            <Clock className="h-4 w-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-pending-balance-total">
-              {sym}{stats.pendingBalanceTotal}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {stats.pendingCollectionsCount} unpaid order{stats.pendingCollectionsCount === 1 ? "" : "s"}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-collected-today">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Collected Today</CardTitle>
-            <TrendingUp className="h-4 w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-collected-today">
-              {sym}{stats.collectedToday}
-            </div>
-            <p className="text-xs text-muted-foreground">All payment methods today</p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-cash-collected-today">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Cash Collected</CardTitle>
-            <Banknote className="h-4 w-4 text-green-600 dark:text-green-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-cash-collected-today">
-              {sym}{stats.cashCollectedToday}
-            </div>
-            <p className="text-xs text-muted-foreground">Direct cash in register</p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-online-collected-today">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Card & Online</CardTitle>
-            <CreditCard className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold" data-testid="text-card-collected-today">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          title="Pending Collections"
+          value={<span data-testid="text-pending-balance-total">{sym}{stats.pendingBalanceTotal}</span>}
+          subtitle={`${stats.pendingCollectionsCount} unpaid order${stats.pendingCollectionsCount === 1 ? "" : "s"}`}
+          icon={Clock}
+          tone="warning"
+          data-testid="card-pending-collections"
+        />
+        <KpiCard
+          title="Collected Today"
+          value={<span data-testid="text-collected-today">{sym}{stats.collectedToday}</span>}
+          subtitle="All payment methods today"
+          icon={TrendingUp}
+          tone="success"
+          data-testid="card-collected-today"
+        />
+        <KpiCard
+          title="Cash Collected"
+          value={<span data-testid="text-cash-collected-today">{sym}{stats.cashCollectedToday}</span>}
+          subtitle="Direct cash in register"
+          icon={Banknote}
+          tone="primary"
+          data-testid="card-cash-collected-today"
+        />
+        <KpiCard
+          title="Card & Online"
+          value={
+            <span data-testid="text-card-collected-today">
               {sym}{fromMinorUnits(safeMinor(stats.cardCollectedToday || "0") + safeMinor(stats.paypalCollectedToday || "0"), decimals)}
-            </div>
-            <p className="text-xs text-muted-foreground">Card & PayPal transactions</p>
-          </CardContent>
-        </Card>
+            </span>
+          }
+          subtitle="Card & PayPal transactions"
+          icon={CreditCard}
+          tone="info"
+          data-testid="card-online-collected-today"
+        />
       </div>
 
       {/* Tabs */}

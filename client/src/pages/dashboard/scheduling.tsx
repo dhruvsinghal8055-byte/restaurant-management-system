@@ -296,6 +296,7 @@ export default function SchedulingPage() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Team & Guests" }, { label: "Scheduling" }]}
         title="Staff Scheduling & Attendance"
         description="Manage shift rosters, PIN time clock, missed clock-outs, overtime alerts, and audited corrections."
       />

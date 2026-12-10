@@ -65,6 +65,40 @@
 
 ## Current Platform & Verification Status
 - **Feature Phases**: All planned core feature phases (1–9, M1–M3) completed.
+- **UI/UX Redesign**:
+  - **Phase 1: Premium Design System, Layout Shells & Navigation (Complete)**:
+    - Refined light/dark semantic tokens and typography (`cv02`–`cv11`, smooth scrolling) in `client/src/index.css`.
+    - Polished shared UI primitives (`card.tsx`, `input.tsx`, `table.tsx`, `skeleton.tsx`, `badge.tsx`) and added reusable `EmptyState` (`client/src/components/ui/empty-state.tsx`).
+    - Upgraded `DashboardLayout` (`client/src/components/dashboard-layout.tsx`) with grouped navigation (**Operations**, **Menu & Inventory**, **Team & Guests**, **Growth & Enterprise**, **System**, and **Floor & Kitchen**) exposing all 14 dashboard routes (`/dashboard`, `reports`, `payments`, `tables`, `reservations`, `menu`, `inventory`, `recipe-costing`, `staff`, `scheduling`, `customers`, `promotions`, `organization`, `settings`) while preserving exact permission and feature gating, plus multi-level breadcrumb header.
+    - Refined `AdminLayout` (`client/src/components/admin-layout.tsx`) topbar breadcrumbs and `POSLayout` (`client/src/components/pos-layout.tsx`) with touch-friendly (`>= 44px`) desktop/tablet/mobile navigation targets and bottom-bar clearance.
+    - Standardized `PageHeader` (`client/src/components/page-header.tsx`) with optional `breadcrumbs`, `eyebrow`, consistent bottom hairline divider, and responsive action alignment.
+  - **Phase 2: Manager Dashboard & Super Admin Pages (Complete)**:
+    - Added shared `KpiCard` (`client/src/components/ui/kpi-card.tsx`) with tone variants, built-in skeletons, and `tabular-nums` alignment.
+    - Standardized `PageHeader` with section breadcrumbs across all 14 Manager Dashboard pages and all 5 Super Admin pages (`dashboard/payments.tsx`, `dashboard/tables.tsx`, `admin/settings.tsx`, `admin/restaurants/new.tsx`, `admin/restaurants/[id].tsx`, plus `index.tsx`, `reports.tsx`, `inventory.tsx`, `menu.tsx`, `recipe-costing.tsx`, `customers.tsx`, `reservations.tsx`, `scheduling.tsx`, `promotions.tsx`, `organization.tsx`, `staff.tsx`, `settings.tsx`, `admin/index.tsx`, `admin/dashboard.tsx`).
+    - Upgraded KPI strips in `dashboard/index.tsx`, `dashboard/payments.tsx`, and `dashboard/inventory.tsx` to `KpiCard`; standardized `StatusBadge`/`StatusDot` in `dashboard/tables.tsx` and `admin/restaurants/[id].tsx`; and made `reports.tsx` multi-tab bar horizontally scrollable on narrow viewports.
+  - **Phase 3: POS, Floor & Kitchen (Complete)**:
+    - Standardized `PageHeader` with `POS` breadcrumbs across `pos/index.tsx` (Floor & Tables), `pos/waiter.tsx`, `pos/orders.tsx`, and `pos/payments.tsx`.
+    - Upgraded `pos/waiter.tsx` KPI strip to `KpiCard` (`Ready to Serve`, `Active Tables`, `My Orders Today`, `My Sales Today`).
+    - Enlarged touch targets (`>= 44px` / `min-h-10`–`min-h-11`) across `pos/index.tsx` filter tabs and primary CTA, `pos-menu-grid.tsx` category rail/pills/search, `pos-order-panel.tsx` quantity steppers/item actions/Save & Settle CTA, `pos/orders.tsx` header & New Order actions, `pos/kitchen.tsx` toolbar & station filter tabs, and `kds-ticket-card.tsx` primary status/recall/handoff actions.
+  - **Phase 4: Guest-Facing Experience (Complete)**:
+    - Redesigned `login.tsx` into a hospitality SaaS split-panel experience with brand/feature framing on desktop and touch-friendly (`h-11` / `min-h-11`) inputs & CTA.
+    - Upgraded `store/online-storefront.tsx` with a sticky branded header, segmented Pickup/Delivery toggle, dish image thumbnails (`imageUrl`), sticky desktop checkout card, and `h-9` quantity controls.
+    - Upgraded `reserve/guest-reservations.tsx` (booking & status pages) and `qr/status/[orderId].tsx` with cohesive hospitality surfaces, clear reservation summary cards, and touch-friendly actions while preserving all routes, forms, and QR theme templates.
+  - **Phase 5: Final Premium Polish & Consistency (Complete)**:
+    - Replaced hardcoded light-only Tailwind colors and developer boilerplate in `not-found.tsx` with theme-aware semantic tokens and a `Return to Workspace` CTA; aligned `unauthorized.tsx` with the hospitality card design.
+    - Made multi-tab `TabsList` containers horizontally scrollable on narrow viewports in `dashboard/settings.tsx`, `dashboard/promotions.tsx`, and `dashboard/organization.tsx`.
+    - Verified `npm run check`, `npm run build`, and `87/87` regression tests across 14 suites on Node `v22.23.2` (`NODE_ENV=test`).
+  - **Visual Acceptance Testing (1440px / 768px / 390px — Verified via Headless Chrome CDP)**:
+    - **Blocker & Alternative**: `chrome_devtools` MCP server is unavailable in the `browser` subagent toolset; visual acceptance testing was performed using local `/Applications/Google Chrome.app` in headless mode over Chrome DevTools Protocol (`--remote-debugging-port`) against the live dev server connected to `restaurant_pos`.
+    - **Verified Screens (`hasHorizontalOverflow: false` across all tested viewports)**: Login (`1440px`, `768px`, `390px`), Manager Dashboard (`1440px` dark & light, `768px`, `390px`), Inventory (`1440px`), Customers (`1440px`), Reports (`1440px`, `390px`), Promotions & Gift Cards (`1440px`), POS Floor & Tables (`1440px`, `768px`), POS New Order (`1440px`, `768px`), KDS (`1440px`, `768px`), Super Admin (`1440px`), Online Storefront (`1440px`, `390px`), Guest Reservations (`1440px`, `390px`), and QR Menu (`390px`).
+    - **Confirmed UI Defects Fixed & Re-Verified**:
+      1. Fixed POS topbar restaurant-name crowding against the segmented nav at `768px` in `client/src/components/pos-layout.tsx`.
+      2. Fixed KDS ticket-card right-edge badge/button clipping inside `ScrollArea` at `1440px` in `client/src/pages/pos/kitchen.tsx` and `client/src/components/kds/kds-ticket-card.tsx`.
+      3. Fixed `"Preparing"` label crowding in the `Kitchen Queue` widget at `768px` in `client/src/pages/dashboard/index.tsx`.
+    - **Final Verification**: `npm run check`, `npm run build`, and `87/87` regression tests passing on Node `v22.23.2` (`NODE_ENV=test`).
+  - **Final Interactive UI/UX Regression Testing (20/20 Passed via Chrome CDP)**:
+    - Verified interactive workflows on live dev server (`http://localhost:5005` connected to `restaurant_pos`) without mutating business data: Manager UI login, 13/13 manager-permitted grouped sidebar routes + `/settings` permission gating, Super Admin navigation (`/admin` -> `/restaurants` -> `/settings`), Inventory Purchasing tab + Add Item dialog validation, Customers Add Customer dialog, Promotions & Gift Cards tab switching, POS Floor & Tables filter, POS New Order cart add + `+1`/`-1` quantity controls + checkout enablement, KDS sound toggle + delayed filter + Recall sheet, Guest Reservations form validation, QR Ordering menu load, and **0 uncaught page exceptions**.
+    - **Remaining Environment Limitation**: `chrome_devtools` MCP server remains unavailable in the `browser` subagent toolset (superseded for verification by local headless Chrome CDP).
 - **Verification (Node v22.23.2)**:
   - `npm run check` (`tsc`): passing.
   - `npm run build`: passing (`dist/public`, `dist/index.cjs`, `api/index.cjs`).

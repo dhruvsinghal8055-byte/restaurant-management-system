@@ -160,20 +160,22 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         </Sidebar>
 
         <div className="flex flex-1 flex-col overflow-hidden">
-          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/85 backdrop-blur-md px-4 sm:px-6">
-            <div className="flex items-center gap-3 min-w-0">
-              <SidebarTrigger data-testid="button-sidebar-toggle" />
-              <div className="hidden sm:flex items-center gap-2 text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">Platform Admin</span>
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border/80 bg-background/85 backdrop-blur-md px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <SidebarTrigger data-testid="button-sidebar-toggle" className="h-9 w-9 shrink-0" />
+              <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0">
+                <span className="hidden sm:inline font-medium text-muted-foreground">
+                  Platform Admin
+                </span>
                 {activeNav && (
                   <>
-                    <span>/</span>
-                    <span>{activeNav.title}</span>
+                    <span className="hidden sm:inline text-muted-foreground/70">/</span>
+                    <span className="font-semibold text-foreground truncate">{activeNav.title}</span>
                   </>
                 )}
-              </div>
+              </nav>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0">
               <StatusBadge tone="info" className="hidden sm:inline-flex">
                 Multi-Tenant Console
               </StatusBadge>

@@ -381,12 +381,13 @@ export default function PromotionsPage() {
   return (
     <div className="p-4 sm:p-6 space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Growth & Enterprise" }, { label: "Promotions" }]}
         title="Promotions, Happy Hour & Gift Cards"
         description="Configure tenant-scoped coupon codes, happy hour pricing, and store credit gift cards."
       />
 
       <Tabs defaultValue="promotions" className="space-y-4">
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto justify-start flex-nowrap h-auto p-1">
           <TabsTrigger value="promotions" data-testid="tab-promotions">
             Promotions & Happy Hour
           </TabsTrigger>

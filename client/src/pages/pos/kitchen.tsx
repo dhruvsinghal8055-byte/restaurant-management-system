@@ -616,7 +616,7 @@ export default function KitchenDisplay() {
               type="button"
               variant={delayedOnly ? "destructive" : "outline"}
               size="sm"
-              className="h-8 text-xs border-destructive/40 text-destructive hover:text-destructive"
+              className="min-h-10 px-3 text-xs border-destructive/40 text-destructive hover:text-destructive"
               onClick={() => setDelayedOnly((v) => !v)}
               data-testid="button-kds-delayed-filter"
             >
@@ -629,7 +629,7 @@ export default function KitchenDisplay() {
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 text-xs"
+            className="min-h-10 px-3 text-xs"
             onClick={() => refetch()}
             disabled={isFetching}
             title="Refresh tickets"
@@ -642,7 +642,7 @@ export default function KitchenDisplay() {
             type="button"
             variant={soundEnabled ? "secondary" : "outline"}
             size="sm"
-            className="h-8 text-xs"
+            className="min-h-10 px-3 text-xs"
             onClick={toggleSound}
             data-testid="button-kds-sound-toggle"
           >
@@ -712,7 +712,7 @@ export default function KitchenDisplay() {
                 type="button"
                 size="sm"
                 variant={active ? "default" : "outline"}
-                className="h-7 text-xs shrink-0"
+                className="min-h-10 px-3.5 text-xs shrink-0"
                 onClick={() => setStationFilter(station)}
                 data-testid={`button-kds-station-${station}`}
               >
@@ -811,7 +811,7 @@ export default function KitchenDisplay() {
                     </Badge>
                   </div>
 
-                  <ScrollArea className="flex-1 p-3">
+                  <ScrollArea className="flex-1 min-w-0 p-3 [&>div>div]:!block">
                     {col.orders.length > 0 ? (
                       <div className="space-y-3 pb-4">
                         {col.orders.map((order) => (

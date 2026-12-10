@@ -242,24 +242,31 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
   const allCategories = data.menus.flatMap((m) => m.categories || []);
 
   return (
-    <div className="min-h-screen bg-muted/25">
-      <header className="border-b bg-card px-4 sm:px-6 py-4">
+    <div className="min-h-screen bg-gradient-to-b from-muted/35 to-background">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-card/90 backdrop-blur-md px-4 sm:px-6 py-3.5">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight" data-testid="text-storefront-title">
-              {data.restaurant.name}
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Online Ordering · Est. prep {data.onlineConfig.estimatedPrepMinutes} mins
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-primary/85 text-primary-foreground shadow-xs">
+              <Store className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate" data-testid="text-storefront-title">
+                {data.restaurant.name}
+              </h1>
+              <p className="text-xs text-muted-foreground truncate">
+                Online Ordering · Est. prep {data.onlineConfig.estimatedPrepMinutes} mins
+                {data.restaurant.address ? ` · ${data.restaurant.address}` : ""}
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl bg-muted/70 p-1 border border-border/60">
             {data.onlineConfig.pickupEnabled && (
               <Button
                 type="button"
                 size="sm"
-                variant={orderType === "pickup" ? "default" : "outline"}
+                className="min-h-9 px-3.5 rounded-lg"
+                variant={orderType === "pickup" ? "default" : "ghost"}
                 onClick={() => setOrderType("pickup")}
                 data-testid="button-store-pickup"
               >
@@ -271,7 +278,8 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
               <Button
                 type="button"
                 size="sm"
-                variant={orderType === "delivery" ? "default" : "outline"}
+                className="min-h-9 px-3.5 rounded-lg"
+                variant={orderType === "delivery" ? "default" : "ghost"}
                 onClick={() => setOrderType("delivery")}
                 data-testid="button-store-delivery"
               >
@@ -308,31 +316,46 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
           ) : (
             allCategories.map((cat) => (
               <section key={cat.id} className="space-y-3">
-                <h2 className="text-base font-semibold">{cat.name}</h2>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                  <h2 className="text-base font-semibold tracking-tight">{cat.name}</h2>
+                  <span className="text-xs text-muted-foreground tabular-nums">{cat.items.length} items</span>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2">
                   {cat.items.map((item) => (
-                    <Card key={item.id} className="flex flex-col justify-between">
-                      <CardContent className="p-4 space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-medium text-sm">{item.name}</h3>
-                          <Badge variant="secondary" className="shrink-0 tabular-nums">
-                            {formatCurrency(item.price, { currency })}
-                          </Badge>
+                    <Card key={item.id} className="flex flex-col justify-between overflow-hidden hover:border-primary/40 transition-colors">
+                      {item.imageUrl && (
+                        <div className="aspect-[16/9] w-full overflow-hidden bg-muted">
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03]"
+                            loading="lazy"
+                          />
                         </div>
-                        {item.description && (
-                          <p className="text-xs text-muted-foreground line-clamp-2">
-                            {item.description}
-                          </p>
-                        )}
+                      )}
+                      <CardContent className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="font-semibold text-sm leading-snug">{item.name}</h3>
+                            <Badge variant="secondary" className="shrink-0 tabular-nums font-semibold">
+                              {formatCurrency(item.price, { currency })}
+                            </Badge>
+                          </div>
+                          {item.description && (
+                            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                              {item.description}
+                            </p>
+                          )}
+                        </div>
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="w-full mt-2"
+                          className="w-full min-h-10"
                           onClick={() => addToCart(item)}
                           data-testid={`button-add-item-${item.id}`}
                         >
-                          <Plus className="h-3.5 w-3.5" />
+                          <Plus className="h-4 w-4" />
                           Add to Cart
                         </Button>
                       </CardContent>
@@ -346,9 +369,9 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
 
         {/* Cart & Checkout */}
         <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">
+          <Card className="lg:sticky lg:top-20 shadow-sm">
+            <CardHeader className="pb-3 border-b border-border/60">
+              <CardTitle className="text-base font-semibold">
                 Your {orderType === "delivery" ? "Delivery" : "Pickup"} Order
               </CardTitle>
             </CardHeader>
@@ -375,26 +398,26 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
                           type="button"
                           size="icon"
                           variant="outline"
-                          className="h-7 w-7"
+                          className="h-9 w-9"
                           onClick={() => updateQty(entry.item.id, -1)}
                         >
                           {entry.quantity === 1 ? (
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           ) : (
-                            <Minus className="h-3 w-3" />
+                            <Minus className="h-3.5 w-3.5" />
                           )}
                         </Button>
-                        <span className="w-5 text-center text-xs tabular-nums">
+                        <span className="w-6 text-center text-xs font-semibold tabular-nums">
                           {entry.quantity}
                         </span>
                         <Button
                           type="button"
                           size="icon"
                           variant="outline"
-                          className="h-7 w-7"
+                          className="h-9 w-9"
                           onClick={() => updateQty(entry.item.id, 1)}
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -587,7 +610,7 @@ export default function OnlineStorefront({ tenantSlug }: { tenantSlug: string })
 
               <Button
                 type="button"
-                className="w-full"
+                className="w-full min-h-11 font-semibold"
                 disabled={
                   cart.length === 0 ||
                   !customerName.trim() ||

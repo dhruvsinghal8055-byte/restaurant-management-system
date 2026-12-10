@@ -6,6 +6,7 @@ import { hasPermission } from "@/components/protected-route";
 import { Link } from "wouter";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { KpiCard } from "@/components/ui/kpi-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -294,50 +295,21 @@ export default function DashboardHome() {
 
       {/* Primary KPI Row */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {isLoading
-          ? [1, 2, 3, 4].map((i) => (
-              <Card key={i}>
-                <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-4 w-4" />
-                </CardHeader>
-                <CardContent>
-                  <Skeleton className="h-8 w-20" />
-                </CardContent>
-              </Card>
-            ))
-          : statCards.map((stat) => {
-              const cardContent = (
-                <Card
-                  className={stat.href ? "hover:border-primary/40 hover:shadow-md transition-all cursor-pointer" : "cursor-default"}
-                  data-testid={`card-stat-${stat.title.toLowerCase().replace(/\s+/g, "-")}`}
-                >
-                  <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">{stat.title}</CardTitle>
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <stat.icon className="h-4 w-4" />
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <p
-                      className="text-2xl font-bold tabular-nums tracking-tight"
-                      data-testid={`text-stat-value-${stat.title.toLowerCase().replace(/\s+/g, "-")}`}
-                    >
-                      {stat.value}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">{stat.description}</p>
-                  </CardContent>
-                </Card>
-              );
-
-              return stat.href ? (
-                <Link key={stat.title} href={stat.href}>
-                  {cardContent}
-                </Link>
-              ) : (
-                <div key={stat.title}>{cardContent}</div>
-              );
-            })}
+        {statCards.map((stat) => {
+          const slug = stat.title.toLowerCase().replace(/\s+/g, "-");
+          return (
+            <KpiCard
+              key={stat.title}
+              title={stat.title}
+              value={<span data-testid={`text-stat-value-${slug}`}>{stat.value}</span>}
+              subtitle={stat.description}
+              icon={stat.icon}
+              href={stat.href}
+              loading={isLoading}
+              data-testid={`card-stat-${slug}`}
+            />
+          );
+        })}
       </div>
 
       {/* Live Operational Health Row */}
@@ -393,23 +365,23 @@ export default function DashboardHome() {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg border bg-status-warning-subtle/40 p-2.5">
+                <div className="rounded-lg border bg-status-warning-subtle/40 px-1.5 py-2.5 min-w-0">
                   <p className="text-xl font-bold tabular-nums text-status-warning">
                     {kitchenCounts.confirmed}
                   </p>
-                  <p className="text-[11px] font-medium text-muted-foreground">New</p>
+                  <p className="text-[10px] sm:text-[11px] font-medium text-muted-foreground truncate">New</p>
                 </div>
-                <div className="rounded-lg border bg-accent/50 p-2.5">
+                <div className="rounded-lg border bg-accent/50 px-1.5 py-2.5 min-w-0">
                   <p className="text-xl font-bold tabular-nums text-primary">
                     {kitchenCounts.preparing}
                   </p>
-                  <p className="text-[11px] font-medium text-muted-foreground">Preparing</p>
+                  <p className="text-[10px] sm:text-[11px] font-medium text-muted-foreground truncate">Preparing</p>
                 </div>
-                <div className="rounded-lg border bg-status-success-subtle/40 p-2.5">
+                <div className="rounded-lg border bg-status-success-subtle/40 px-1.5 py-2.5 min-w-0">
                   <p className="text-xl font-bold tabular-nums text-status-success">
                     {kitchenCounts.ready}
                   </p>
-                  <p className="text-[11px] font-medium text-muted-foreground">Ready</p>
+                  <p className="text-[10px] sm:text-[11px] font-medium text-muted-foreground truncate">Ready</p>
                 </div>
               </div>
             </CardContent>

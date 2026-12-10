@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -144,17 +145,23 @@ export default function CreateRestaurantPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center gap-4">
-        <Link href="/admin">
-          <Button variant="ghost" size="icon" data-testid="button-back">
-            <ArrowLeft className="h-5 w-5" />
-          </Button>
-        </Link>
-        <div>
-          <h1 className="text-3xl font-semibold">Create Restaurant</h1>
-          <p className="text-muted-foreground">Set up a new restaurant on the platform</p>
-        </div>
-      </div>
+      <PageHeader
+        breadcrumbs={[
+          { label: "Platform Admin", href: "/admin" },
+          { label: "Restaurants", href: "/admin/restaurants" },
+          { label: "New Restaurant" },
+        ]}
+        title="Create Restaurant"
+        description="Set up a new restaurant tenant on the platform"
+        actions={
+          <Link href="/admin">
+            <Button variant="outline" size="sm" data-testid="button-back">
+              <ArrowLeft className="h-4 w-4" />
+              Back
+            </Button>
+          </Link>
+        }
+      />
 
       <Card>
         <CardHeader>

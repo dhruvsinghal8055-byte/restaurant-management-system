@@ -292,6 +292,7 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Operations" }, { label: "Reports" }]}
         title={<span data-testid="text-reports-title">Revenue & Reports</span>}
         description={`Financial reconciliation and operational analytics (${timezone})`}
         actions={
@@ -403,7 +404,7 @@ export default function ReportsPage() {
 
       {/* Report Sections */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "revenue" | "channels" | "menu")}>
-        <TabsList>
+        <TabsList className="w-full justify-start overflow-x-auto h-auto p-1 flex-nowrap">
           <TabsTrigger value="revenue" data-testid="tab-reports-revenue">
             Revenue & Reconciliation
           </TabsTrigger>

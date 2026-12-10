@@ -289,21 +289,21 @@ export function POSOrderPanel({
                               editingNoteKey === item.cartKey ? null : item.cartKey
                             )
                           }
-                          className={`p-1 rounded hover:bg-muted ${
+                          className={`flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted ${
                             item.notes ? "text-primary" : "text-muted-foreground"
                           }`}
                           title="Item note"
                         >
-                          <StickyNote className="h-3.5 w-3.5" />
+                          <StickyNote className="h-4 w-4" />
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => onRemoveItem(item.cartKey)}
-                        className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                        className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                         title="Remove item"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -324,24 +324,24 @@ export function POSOrderPanel({
                         type="button"
                         size="icon"
                         variant="outline"
-                        className="h-7 w-7 rounded-md"
+                        className="h-10 w-10 rounded-lg"
                         onClick={() => onUpdateQuantity(item.cartKey, -1)}
                         data-testid={`button-decrease-${item.cartKey}`}
                       >
-                        <Minus className="h-3 w-3" />
+                        <Minus className="h-4 w-4" />
                       </Button>
-                      <span className="w-7 text-center text-sm font-semibold tabular-nums">
+                      <span className="w-8 text-center text-sm font-semibold tabular-nums">
                         {item.quantity}
                       </span>
                       <Button
                         type="button"
                         size="icon"
                         variant="outline"
-                        className="h-7 w-7 rounded-md"
+                        className="h-10 w-10 rounded-lg"
                         onClick={() => onUpdateQuantity(item.cartKey, 1)}
                         data-testid={`button-increase-${item.cartKey}`}
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-4 w-4" />
                       </Button>
                     </div>
                     <span className="font-semibold text-sm tabular-nums">
@@ -408,7 +408,8 @@ export function POSOrderPanel({
               <Button
                 type="button"
                 variant="secondary"
-                className="w-full"
+                size="lg"
+                className="w-full min-h-11"
                 disabled={cart.length === 0 || isSubmitting}
                 onClick={onSaveAndSettle}
                 data-testid="button-save-and-settle"

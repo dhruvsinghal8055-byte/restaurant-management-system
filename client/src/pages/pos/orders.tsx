@@ -5,6 +5,7 @@ import { getCurrencySymbol } from "@/lib/currency";
 import { getCurrencyMinorUnitDecimals } from "@shared/currency";
 import { parseMonetaryInput, fromMinorUnits } from "@shared/math";
 import { queryClient } from "@/lib/queryClient";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -1289,7 +1290,7 @@ export default function OrdersPage() {
       <div className="h-full flex flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b bg-card shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => setLocation("/pos/orders")} data-testid="button-back">
+            <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 rounded-lg" onClick={() => setLocation("/pos/orders")} data-testid="button-back">
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="min-w-0">
@@ -1310,7 +1311,7 @@ export default function OrdersPage() {
           <Button
             variant="outline"
             size="sm"
-            className="h-8 text-xs shrink-0"
+            className="min-h-10 px-3.5 text-xs shrink-0"
             onClick={() => setLocation("/pos/tables")}
           >
             Floor View
@@ -1360,19 +1361,20 @@ export default function OrdersPage() {
   };
 
   return (
-    <div className="h-full flex flex-col p-6">
-      <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-semibold" data-testid="text-page-title">Orders</h1>
-          <p className="text-muted-foreground">Manage and track all orders</p>
-        </div>
-        {canCreateOrders && (
-          <Button onClick={() => setLocation("/pos/orders?new=true")} data-testid="button-new-order">
-            <Plus className="mr-2 h-4 w-4" />
-            New Order
-          </Button>
-        )}
-      </div>
+    <div className="h-full flex flex-col p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto w-full">
+      <PageHeader
+        breadcrumbs={[{ label: "POS" }, { label: "Orders" }]}
+        title={<span data-testid="text-page-title">Orders</span>}
+        description="Manage active tickets, dispatch online orders, and review order history"
+        actions={
+          canCreateOrders ? (
+            <Button className="min-h-11 px-5" onClick={() => setLocation("/pos/orders?new=true")} data-testid="button-new-order">
+              <Plus className="h-4 w-4" />
+              New Order
+            </Button>
+          ) : undefined
+        }
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden relative">
         <TabsList className="w-fit mb-4">

@@ -204,6 +204,7 @@ const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   return (
     <div className="space-y-6">
       <PageHeader
+        breadcrumbs={[{ label: "Platform Admin", href: "/admin" }, { label: "Restaurants" }]}
         title={<span data-testid="text-page-title">Restaurants</span>}
         description="Search, filter, and manage all restaurant tenants on the platform"
         actions={
